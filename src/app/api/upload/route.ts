@@ -6,6 +6,7 @@ import {
   getSupabaseWriteClient,
   SUPABASE_BUCKET,
 } from "@/lib/supabase";
+import { isR2Configured, uploadToR2 } from "@/lib/r2";
 import { isReadOnlyDeployment } from "@/lib/data";
 
 export const runtime = "nodejs";
@@ -38,6 +39,19 @@ export async function POST(req: Request) {
 
   const filename = safeName(file.name);
   const bytes = Buffer.from(await file.arrayBuffer());
+
+  // Cloudflare R2 (preferred media host when configured). Note: on hosted
+  // deployments the platform caps request body size (~4.5MB on Vercel), so very
+  // large videos must be added locally + pushed, or via a direct-to-R2 upload.
+  if (isR2Configured()) {
+    try {
+      const url = await uploadToR2(filename, bytes, file.type);
+      return NextResponse.json({ url });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "R2 upload failed";
+      return NextResponse.json({ error: message }, { status: 500 });
+    }
+  }
 
   // Supabase Storage path
   if (isSupabaseConfigured()) {
