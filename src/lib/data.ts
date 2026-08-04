@@ -10,6 +10,7 @@ import {
   getSupabaseWriteClient,
   isSupabaseConfigured,
 } from "./supabase";
+import type { SupabaseClient } from "@supabase/supabase-js";
 // Static import so the seed snapshot is bundled into serverless builds, where
 // runtime files under data/ don't exist and the filesystem is read-only.
 import seedJson from "../../data/seed.json";
@@ -70,7 +71,12 @@ export async function getProjects(
   opts: { includeUnpublished?: boolean } = {}
 ): Promise<Project[]> {
   if (isSupabaseConfigured()) {
-    const sb = getSupabaseReadClient()!;
+    // Public reads use the anon key (RLS restricts it to published rows). The
+    // admin list needs drafts too, so it reads with the service-role client,
+    // which bypasses RLS. This code path is always server-side.
+    const sb = (opts.includeUnpublished
+      ? getSupabaseWriteClient()
+      : getSupabaseReadClient()) as SupabaseClient;
     let q = sb.from("projects").select("*").order("date", { ascending: false });
     if (!opts.includeUnpublished) q = q.eq("published", true);
     const { data, error } = await q;
@@ -100,7 +106,9 @@ export async function getProjectBySlug(slug: string): Promise<Project | null> {
 
 export async function getProjectById(id: string): Promise<Project | null> {
   if (isSupabaseConfigured()) {
-    const sb = getSupabaseReadClient()!;
+    // Lookup-by-id is an admin/editing operation, so use the service-role
+    // client to see drafts (anon RLS would hide unpublished rows).
+    const sb = getSupabaseWriteClient() as SupabaseClient;
     const { data, error } = await sb
       .from("projects")
       .select("*")
