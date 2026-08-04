@@ -15,6 +15,7 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { isApiTokenValid } from "@/lib/api-auth";
 import { upsertProject, getProjects, isReadOnlyDeployment } from "@/lib/data";
+import { normalizeExternalUrl } from "@/lib/format";
 import type { Project, LinkType } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -85,7 +86,8 @@ export async function POST(req: Request) {
     client: s("client"),
     featured: body.featured === true,
     link_type,
-    external_url: link_type === "external" ? s("external_url") || null : null,
+    external_url:
+      link_type === "external" ? normalizeExternalUrl(s("external_url")) || null : null,
     slug: link_type === "page" ? slug : null,
     cover_image: s("cover_image") || null,
     content: link_type === "page" ? s("content") || null : null,

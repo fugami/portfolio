@@ -55,5 +55,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/api/upload"],
+  matcher: ["/admin/:path*", "/api/upload", "/api/upload-url"],
 };
