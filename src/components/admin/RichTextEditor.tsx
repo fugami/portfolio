@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
@@ -11,6 +11,64 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { marked } from "marked";
 import Video from "./VideoNode";
 import { uploadFile } from "./upload";
+
+// Same transient `uploadId` treatment as the video node (see VideoNode.ts):
+// marks an in-flight image for placeholder styling, never persisted.
+const UploadImage = Image.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      uploadId: {
+        default: null,
+        renderHTML: (attrs) => (attrs.uploadId ? { "data-uploading": "true" } : {}),
+        parseHTML: () => null,
+      },
+    };
+  },
+});
+
+/** Find the doc position of the node carrying a given uploadId, or null. */
+function findUploadPos(editor: Editor, uploadId: string): number | null {
+  let pos: number | null = null;
+  editor.state.doc.descendants((node, p) => {
+    if (pos != null) return false;
+    if (node.attrs?.uploadId === uploadId) {
+      pos = p;
+      return false;
+    }
+    return true;
+  });
+  return pos;
+}
+
+/** Swap a placeholder's blob preview for the uploaded URL and clear its flag. */
+function resolveUploadNode(editor: Editor, uploadId: string, url: string) {
+  const pos = findUploadPos(editor, uploadId);
+  if (pos == null) return;
+  editor
+    .chain()
+    .command(({ tr }) => {
+      tr.setNodeAttribute(pos, "src", url);
+      tr.setNodeAttribute(pos, "uploadId", null);
+      return true;
+    })
+    .run();
+}
+
+/** Remove a placeholder whose upload failed. */
+function removeUploadNode(editor: Editor, uploadId: string) {
+  const pos = findUploadPos(editor, uploadId);
+  if (pos == null) return;
+  const node = editor.state.doc.nodeAt(pos);
+  if (!node) return;
+  editor
+    .chain()
+    .command(({ tr }) => {
+      tr.delete(pos, pos + node.nodeSize);
+      return true;
+    })
+    .run();
+}
 
 /** Bodies saved before this editor existed are Markdown; the editor speaks
  *  HTML. Convert those once, when the document is opened. */
@@ -28,37 +86,64 @@ function mediaFiles(data: DataTransfer | null): File[] {
 export default function RichTextEditor({
   initialContent,
   onChange,
+  onUploadingChange,
 }: {
   initialContent: string;
   onChange: (html: string) => void;
+  /** Reports the number of in-flight uploads so the parent can block Save. */
+  onUploadingChange?: (count: number) => void;
 }) {
   const editorRef = useRef<Editor | null>(null);
   const [uploading, setUploading] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
-  /** Upload dropped/pasted/picked images & videos, then insert them where they
-   *  landed (pos) or at the caret (null). */
+  useEffect(() => {
+    onUploadingChange?.(uploading);
+  }, [uploading, onUploadingChange]);
+
+  /** Insert a live placeholder for each dropped/pasted/picked file immediately —
+   *  so it can be dragged and typed around while the bytes upload in the
+   *  background — then swap in the real URL (or remove it on failure). */
   const insertMedia = useCallback((files: File[], pos: number | null) => {
+    const ed = editorRef.current;
+    if (!ed || ed.isDestroyed) return;
+    let at = pos;
+
     for (const file of files) {
       setError(null);
+      const uploadId =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random()}`;
+      const previewUrl = URL.createObjectURL(file);
+      const isVideo = file.type.startsWith("video/");
+      const node = isVideo
+        ? { type: "video", attrs: { src: previewUrl, uploadId } }
+        : { type: "image", attrs: { src: previewUrl, alt: file.name, uploadId } };
+
+      if (at != null) {
+        const p = Math.min(at, ed.state.doc.content.size);
+        ed.chain().insertContentAt(p, node).run();
+        at = ed.state.selection.to; // keep multiple files in order
+      } else {
+        ed.chain().focus().insertContent(node).run();
+      }
+
       setUploading((n) => n + 1);
       uploadFile(file)
         .then((url) => {
-          const ed = editorRef.current;
-          if (!ed || ed.isDestroyed) return;
-          const node = file.type.startsWith("video/")
-            ? { type: "video", attrs: { src: url } }
-            : { type: "image", attrs: { src: url, alt: file.name } };
-          if (pos != null) {
-            ed.chain()
-              .insertContentAt(Math.min(pos, ed.state.doc.content.size), node)
-              .run();
-          } else {
-            ed.chain().focus().insertContent(node).run();
-          }
+          const e2 = editorRef.current;
+          if (e2 && !e2.isDestroyed) resolveUploadNode(e2, uploadId, url);
         })
-        .catch((err) => setError(err instanceof Error ? err.message : "Upload failed"))
-        .finally(() => setUploading((n) => n - 1));
+        .catch((err) => {
+          const e2 = editorRef.current;
+          if (e2 && !e2.isDestroyed) removeUploadNode(e2, uploadId);
+          setError(err instanceof Error ? err.message : "Upload failed");
+        })
+        .finally(() => {
+          URL.revokeObjectURL(previewUrl);
+          setUploading((n) => n - 1);
+        });
     }
   }, []);
 
@@ -72,7 +157,7 @@ export default function RichTextEditor({
         codeBlock: false,
       }),
       Underline,
-      Image,
+      UploadImage,
       Video,
       Link.configure({ openOnClick: false }),
       Youtube.configure({

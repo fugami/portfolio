@@ -11,6 +11,14 @@ const Video = Node.create({
   addAttributes() {
     return {
       src: { default: null },
+      // Set while an upload is in flight; drives the placeholder styling and lets
+      // us find the node to swap in the real URL. Never persisted (parseHTML null)
+      // and only emits `data-uploading` for CSS while active.
+      uploadId: {
+        default: null,
+        renderHTML: (attrs) => (attrs.uploadId ? { "data-uploading": "true" } : {}),
+        parseHTML: () => null,
+      },
     };
   },
 

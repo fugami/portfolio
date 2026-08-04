@@ -25,6 +25,7 @@ export default function ProjectEditor({
   const [content, setContent] = useState(project?.content ?? "");
   const [coverImage, setCoverImage] = useState(project?.cover_image ?? "");
   const [uploading, setUploading] = useState(false);
+  const [bodyUploading, setBodyUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function submit(e: React.FormEvent) {
@@ -175,7 +176,11 @@ export default function ProjectEditor({
               <div>
                 <label className={labelClass}>Page body</label>
                 <input type="hidden" name="content" value={content} />
-                <RichTextEditor initialContent={content} onChange={setContent} />
+                <RichTextEditor
+                  initialContent={content}
+                  onChange={setContent}
+                  onUploadingChange={(n) => setBodyUploading(n > 0)}
+                />
                 <p className="mt-1.5 text-sm text-ink/50">
                   Write like a doc: ⌘B bold, ⌘I italics, ⌘U underline. Type “- ” for a bullet,
                   “1. ” for a numbered list. Drag images straight into the page.
@@ -187,11 +192,17 @@ export default function ProjectEditor({
           {error && <p className="text-base text-red-800">{error}</p>}
 
           <div className="flex items-center justify-end gap-3 border-t border-ink/15 pt-4">
-            {uploading && <span className="text-sm text-ink/60">Uploading…</span>}
+            {(uploading || bodyUploading) && (
+              <span className="text-sm text-ink/60">Uploading… (save enables when done)</span>
+            )}
             <button type="button" onClick={onClose} className={btnGhost}>
               Cancel
             </button>
-            <button type="submit" disabled={pending} className={btnPrimary}>
+            <button
+              type="submit"
+              disabled={pending || uploading || bodyUploading}
+              className={btnPrimary}
+            >
               {pending ? "Saving…" : "Save project"}
             </button>
           </div>

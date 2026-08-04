@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import type { Project, Role } from "./types";
+import { normalizeExternalUrl } from "./format";
 import {
   upsertProject,
   deleteProject,
@@ -57,7 +58,10 @@ export async function saveProjectAction(fd: FormData): Promise<void> {
     client: str(fd, "client"),
     featured: fd.get("featured") === "on",
     link_type,
-    external_url: link_type === "external" ? str(fd, "external_url") || null : null,
+    external_url:
+      link_type === "external"
+        ? normalizeExternalUrl(str(fd, "external_url")) || null
+        : null,
     slug: link_type === "page" ? slug : null,
     cover_image: str(fd, "cover_image") || null,
     content: link_type === "page" ? str(fd, "content") || null : null,

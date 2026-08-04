@@ -7,6 +7,7 @@
 // server-side for WRITES (admin uploads + the one-time migration script).
 
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 const accountId = process.env.R2_ACCOUNT_ID;
 const accessKeyId = process.env.R2_ACCESS_KEY_ID;
@@ -38,6 +39,27 @@ function getClient(): S3Client {
 /** Public URL an object with `key` is served from. */
 export function r2PublicUrl(key: string): string {
   return `${publicBase!.replace(/\/+$/, "")}/${key}`;
+}
+
+/**
+ * Create a presigned PUT URL so the browser can upload straight to R2, skipping
+ * our serverless function (which caps request bodies at ~4.5MB on Vercel — too
+ * small for videos). The client must PUT the bytes with a matching
+ * `Content-Type` header. Returns the temporary upload URL + the final public URL.
+ * Requires a CORS policy on the bucket allowing PUT from the site's origin.
+ */
+export async function presignPutUrl(
+  key: string,
+  contentType: string,
+  expiresIn = 600
+): Promise<{ uploadUrl: string; publicUrl: string }> {
+  const cmd = new PutObjectCommand({
+    Bucket: bucket!,
+    Key: key,
+    ContentType: contentType || "application/octet-stream",
+  });
+  const uploadUrl = await getSignedUrl(getClient(), cmd, { expiresIn });
+  return { uploadUrl, publicUrl: r2PublicUrl(key) };
 }
 
 /** Upload bytes to R2 and return the public URL. */
