@@ -11,8 +11,11 @@
 import { createClient } from "@supabase/supabase-js";
 import { promises as fs } from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+// fileURLToPath decodes %20 etc. — new URL().pathname would leave the project
+// path percent-encoded and break fs reads when the folder name has spaces.
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const STORE_PATH = path.join(ROOT, "data", "store.json");
 const SEED_PATH = path.join(ROOT, "data", "seed.json");
 
@@ -73,10 +76,27 @@ await loadEnv();
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-if (!url || !serviceKey) {
+const missing = [
+  !url && "NEXT_PUBLIC_SUPABASE_URL",
+  !serviceKey && "SUPABASE_SERVICE_ROLE_KEY",
+].filter(Boolean);
+if (missing.length) {
   console.error(
-    "Missing env vars. Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY\n" +
-      "in .env.local (see .env.local.example), then re-run."
+    `Missing env var(s): ${missing.join(", ")}.\n` +
+      "Set them in .env.local (see .env.local.example), then re-run."
+  );
+  process.exit(1);
+}
+
+// Guard against pasting the dashboard URL instead of the API URL. The API URL
+// looks like https://<ref>.supabase.co — the dashboard URL won't connect.
+if (url.includes("/dashboard/") || !/\.supabase\.(co|in)\/?$/.test(url)) {
+  const ref = url.match(/project\/([a-z0-9]+)/)?.[1];
+  const suggestion = ref ? `https://${ref}.supabase.co` : "https://<your-ref>.supabase.co";
+  console.error(
+    `NEXT_PUBLIC_SUPABASE_URL looks wrong:\n  ${url}\n` +
+      "That's the dashboard URL. Use the API URL from Project Settings → API:\n" +
+      `  ${suggestion}`
   );
   process.exit(1);
 }
