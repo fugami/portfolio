@@ -48,17 +48,29 @@ export async function uploadFile(file: File): Promise<string> {
 
   // 2. Direct upload to R2 when available.
   if (signed?.uploadUrl && signed.publicUrl) {
-    const put = await fetch(signed.uploadUrl, {
-      method: "PUT",
-      headers: { "Content-Type": contentType },
-      body: file,
-    });
-    if (put.ok) return signed.publicUrl;
-    // A failure here is usually a missing bucket CORS policy. Small files can
-    // still go via the proxy; large ones will surface the 413 message there.
+    let putOk = false;
+    let putStatus = 0;
+    try {
+      const put = await fetch(signed.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": contentType },
+        body: file,
+      });
+      putOk = put.ok;
+      putStatus = put.status;
+    } catch {
+      // Network/CORS failure surfaces here as a "Failed to fetch" TypeError;
+      // swallow it so we can fall back (small files) or explain it (large ones).
+    }
+    if (putOk) return signed.publicUrl;
+    // Direct upload didn't work — almost always the bucket CORS policy doesn't
+    // include this site's origin. Small files still go via the proxy below;
+    // large ones can't, so surface an actionable error naming the origin to add.
     if (file.size > 4_000_000) {
+      const origin = typeof location !== "undefined" ? location.origin : "this site";
       throw new Error(
-        `Direct upload to R2 failed (${put.status}). Add a CORS policy on the bucket allowing PUT from this site's origin.`
+        `Direct upload to R2 was blocked${putStatus ? ` (status ${putStatus})` : " (CORS)"}. ` +
+          `Add ${origin} to the bucket's CORS AllowedOrigins (PUT + GET).`
       );
     }
   }
