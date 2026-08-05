@@ -63,6 +63,21 @@ body::after {
   z-index: 1;
 }
 
+/* The archive takes over the whole page in maroon: drop the warm-paper lighting
+   wash (it greys the ground), keep a whisper of grain, and carry the maroon into
+   the overscroll area. */
+html:has(.arch-page),
+body:has(.arch-page) {
+  background-color: #4f141d;
+}
+body:has(.arch-page)::after {
+  display: none;
+}
+body:has(.arch-page)::before {
+  mix-blend-mode: overlay;
+  opacity: 0.035;
+}
+
 ::selection {
   background: rgba(124, 29, 24, 0.18);
 }

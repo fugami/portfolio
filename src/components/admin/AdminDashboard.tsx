@@ -95,7 +95,12 @@ export default function AdminDashboard({
                   )}
                 </div>
                 <div className="truncate text-sm text-ink/60">
-                  {p.type} // {p.role} // {p.client} ·{" "}
+                  {[
+                    p.disciplines.join(" · ") || "—",
+                    p.roles.join(", ") || "—",
+                    p.collaborators.join(", ") || "—",
+                  ].join(" // ")}{" "}
+                  ·{" "}
                   {p.link_type === "external" ? `↗ ${p.external_url ?? "—"}` : `/projects/${p.slug ?? "—"}`}
                 </div>
               </div>
@@ -153,6 +158,7 @@ export default function AdminDashboard({
       {editingProject !== undefined && (
         <ProjectEditor
           project={editingProject}
+          knownCollaborators={[...new Set(projects.flatMap((p) => p.collaborators))].sort()}
           onClose={() => setEditingProject(undefined)}
           onSaved={() => {
             setEditingProject(undefined);

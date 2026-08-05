@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { Project, Role } from "./types";
 import { normalizeExternalUrl } from "./format";
+import { resolveThumbnail } from "./thumbnail";
 import {
   upsertProject,
   deleteProject,
@@ -34,6 +35,19 @@ function str(fd: FormData, key: string): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
+/** Parse a hidden JSON-array input (["Director","Producer"]); trims + drops blanks. */
+function arr(fd: FormData, key: string): string[] {
+  const raw = str(fd, key);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed.map((v) => String(v).trim()).filter(Boolean);
+  } catch {
+    /* fall through */
+  }
+  return [];
+}
+
 function revalidateAll(slug?: string | null) {
   revalidatePath("/");
   revalidatePath("/admin");
@@ -49,13 +63,15 @@ export async function saveProjectAction(fd: FormData): Promise<void> {
   let slug = str(fd, "slug") || null;
   if (link_type === "page" && !slug) slug = slugify(title) || id;
 
+  const manualThumb = str(fd, "thumbnail") || null;
   const project: Project = {
     id,
     date: str(fd, "date") || new Date().toISOString().slice(0, 10),
     title,
-    type: str(fd, "type"),
-    role: str(fd, "role"),
-    client: str(fd, "client"),
+    disciplines: arr(fd, "disciplines"),
+    format: str(fd, "format") || null,
+    roles: arr(fd, "roles"),
+    collaborators: arr(fd, "collaborators"),
     featured: fd.get("featured") === "on",
     link_type,
     external_url:
@@ -63,10 +79,18 @@ export async function saveProjectAction(fd: FormData): Promise<void> {
         ? normalizeExternalUrl(str(fd, "external_url")) || null
         : null,
     slug: link_type === "page" ? slug : null,
+    thumbnail: manualThumb,
     cover_image: str(fd, "cover_image") || null,
     content: link_type === "page" ? str(fd, "content") || null : null,
     published: fd.get("published") === "on",
   };
+
+  // Auto-thumbnail: capture from the asset when there's no manual override, or
+  // when the editor asked to re-capture. Best-effort — never blocks the save.
+  const recapture = fd.get("recapture") === "on";
+  if (!manualThumb && (recapture || !project.thumbnail)) {
+    project.thumbnail = await resolveThumbnail(project, { force: recapture });
+  }
 
   await upsertProject(project);
   revalidateAll(project.slug);
