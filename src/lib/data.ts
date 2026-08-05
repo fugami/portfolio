@@ -5,6 +5,7 @@
 import { promises as fs } from "fs";
 import path from "path";
 import type { Project, Role, Store } from "./types";
+import { normalizeProject } from "./taxonomy";
 import {
   getSupabaseReadClient,
   getSupabaseWriteClient,
@@ -63,6 +64,15 @@ async function writeLocalStore(store: Store): Promise<void> {
 const byDateDesc = (a: Project, b: Project) => b.date.localeCompare(a.date);
 const byStartYearDesc = (a: Role, b: Role) => b.start_year - a.start_year;
 
+/**
+ * Every project leaves this module in the v2 shape. Rows written before the
+ * schema migration (freeform type/role/client, no arrays) are mapped on read, so
+ * the site renders correctly against a database that hasn't been migrated yet —
+ * the deploy doesn't have to be ordered perfectly, and a stray legacy row can't
+ * blank the page. Idempotent for rows that are already v2.
+ */
+const toV2 = (row: unknown): Project => normalizeProject(row as Parameters<typeof normalizeProject>[0]);
+
 // ---------------------------------------------------------------------------
 // Public reads
 // ---------------------------------------------------------------------------
@@ -81,12 +91,13 @@ export async function getProjects(
     if (!opts.includeUnpublished) q = q.eq("published", true);
     const { data, error } = await q;
     if (error) throw error;
-    return (data ?? []) as Project[];
+    return (data ?? []).map(toV2);
   }
   const store = await readLocalStore();
   return store.projects
     .filter((p) => opts.includeUnpublished || p.published)
-    .sort(byDateDesc);
+    .sort(byDateDesc)
+    .map(toV2);
 }
 
 export async function getProjectBySlug(slug: string): Promise<Project | null> {
@@ -98,10 +109,11 @@ export async function getProjectBySlug(slug: string): Promise<Project | null> {
       .eq("slug", slug)
       .maybeSingle();
     if (error) throw error;
-    return (data as Project) ?? null;
+    return data ? toV2(data) : null;
   }
   const store = await readLocalStore();
-  return store.projects.find((p) => p.slug === slug) ?? null;
+  const found = store.projects.find((p) => p.slug === slug);
+  return found ? toV2(found) : null;
 }
 
 export async function getProjectById(id: string): Promise<Project | null> {
@@ -115,10 +127,11 @@ export async function getProjectById(id: string): Promise<Project | null> {
       .eq("id", id)
       .maybeSingle();
     if (error) throw error;
-    return (data as Project) ?? null;
+    return data ? toV2(data) : null;
   }
   const store = await readLocalStore();
-  return store.projects.find((p) => p.id === id) ?? null;
+  const found = store.projects.find((p) => p.id === id);
+  return found ? toV2(found) : null;
 }
 
 export async function getRoles(): Promise<Role[]> {

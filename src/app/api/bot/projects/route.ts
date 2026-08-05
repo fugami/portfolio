@@ -16,6 +16,8 @@ import { revalidatePath } from "next/cache";
 import { isApiTokenValid } from "@/lib/api-auth";
 import { upsertProject, getProjects, isReadOnlyDeployment } from "@/lib/data";
 import { normalizeExternalUrl } from "@/lib/format";
+import { normalizeProject } from "@/lib/taxonomy";
+import { resolveThumbnail } from "@/lib/thumbnail";
 import type { Project, LinkType } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -66,6 +68,8 @@ export async function POST(req: Request) {
 
   const s = (k: string): string =>
     typeof body[k] === "string" ? (body[k] as string).trim() : "";
+  const strArr = (k: string): string[] =>
+    Array.isArray(body[k]) ? (body[k] as unknown[]).map((v) => String(v).trim()).filter(Boolean) : [];
   const title = s("title");
   if (!title) {
     return NextResponse.json({ error: "`title` is required." }, { status: 400 });
@@ -77,10 +81,17 @@ export async function POST(req: Request) {
   let slug = s("slug") || null;
   if (link_type === "page" && !slug) slug = slugify(title) || id;
 
-  const project: Project = {
+  // Accept v2 arrays directly; fall back to legacy type/role/client via
+  // normalizeProject so older callers keep working.
+  const project: Project = normalizeProject({
     id,
     date: s("date") || new Date().toISOString().slice(0, 10),
     title,
+    disciplines: strArr("disciplines"),
+    format: s("format") || null,
+    roles: strArr("roles"),
+    collaborators: strArr("collaborators"),
+    // legacy inputs (used only when the v2 arrays are empty):
     type: s("type"),
     role: s("role"),
     client: s("client"),
@@ -89,11 +100,17 @@ export async function POST(req: Request) {
     external_url:
       link_type === "external" ? normalizeExternalUrl(s("external_url")) || null : null,
     slug: link_type === "page" ? slug : null,
+    thumbnail: s("thumbnail") || null,
     cover_image: s("cover_image") || null,
     content: link_type === "page" ? s("content") || null : null,
     // Draft by default; only publish when explicitly told to.
     published: body.published === true,
-  };
+  });
+
+  // Auto-thumbnail from the asset when the caller didn't supply one.
+  if (!project.thumbnail) {
+    project.thumbnail = await resolveThumbnail(project);
+  }
 
   try {
     await upsertProject(project);

@@ -9,6 +9,9 @@
     "lint": "next lint",
     "publish-content": "cp data/store.json data/seed.json",
     "migrate-media": "node scripts/migrate-media.mjs",
+    "migrate-schema": "node scripts/migrate-schema.mjs",
+    "migrate-supabase-v2": "node scripts/migrate-supabase-v2.mjs",
+    "backfill-thumbnails": "node scripts/backfill-thumbnails.mjs",
     "import-supabase": "node scripts/import-supabase.mjs",
     "migrate-media-r2": "node scripts/migrate-media-r2.mjs"
   },
