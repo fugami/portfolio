@@ -42,9 +42,9 @@ export type Project = {
   /** Required when link_type === "page". */
   slug?: string | null;
   /**
-   * Index thumbnail — auto-pulled from the asset (external_url or the project
-   * page), with an optional manual override. Falls back to cover_image, then to
-   * a procedural placeholder in the UI.
+   * Index thumbnail — auto-pulled from the first project-page image/video or
+   * from external_url, with an optional manual override. Falls back to
+   * cover_image, then to a procedural placeholder in the UI.
    */
   thumbnail?: string | null;
   /** Hero image for the project page (link_type === "page"). */
