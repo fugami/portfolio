@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Caveat, EB_Garamond } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 
 // Free fallback for the Adobe "Ernie" handwriting face until the kit is added.
@@ -38,6 +39,7 @@ export default function RootLayout({
       </head>
       <body>
         <div id="app">{children}</div>
+        <Analytics />
       </body>
     </html>
   );

@@ -27,6 +27,7 @@
     "@tiptap/extension-youtube": "^2.27.2",
     "@tiptap/react": "^2.27.2",
     "@tiptap/starter-kit": "^2.27.2",
+    "@vercel/analytics": "^2.0.1",
     "marked": "^18.0.6",
     "next": "15.5.20",
     "react": "19.0.0",
