@@ -761,9 +761,10 @@ body:has(.admin-page)::before {
 .admin-disclosure .admin-section-content { margin-left: 13rem; }
 .admin-field-stack { display: grid; gap: 1.5rem; }
 .admin-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
-.admin-field-grid.is-title-row { grid-template-columns: 11rem minmax(0, 1fr); }
+.admin-field-grid.is-title-row { grid-template-columns: minmax(19rem, 0.8fr) minmax(0, 1fr); }
 .admin-field-grid.is-destination-row { grid-template-columns: 14rem minmax(0, 1fr); }
 .admin-field { min-width: 0; }
+.admin-date-entry { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: 0.5rem; }
 .admin-label {
   display: block;
   margin: 0 0 0.45rem;

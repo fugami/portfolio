@@ -15,7 +15,6 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { Project, Role } from "@/lib/types";
 import { formatTimelineDate, formatRolePeriod, projectHref } from "@/lib/format";
-import { DISCIPLINES } from "@/lib/taxonomy";
 import {
   archiveFilterPath,
   buildFacetOptions,
@@ -164,7 +163,7 @@ export default function ArchiveIndex({
         (p) =>
           (!f.featured || p.featured) &&
           (!f.disc || p.disciplines.includes(f.disc)) &&
-          (!f.fmt || p.format === f.fmt) &&
+          (!f.fmt || p.formats.includes(f.fmt)) &&
           (!f.role || p.roles.includes(f.role)) &&
           (!f.collab || p.collaborators.includes(f.collab))
       ),
@@ -173,7 +172,7 @@ export default function ArchiveIndex({
 
   const formats = useMemo(() => {
     const scope = projects.filter((p) => !f.disc || p.disciplines.includes(f.disc));
-    return [...new Set(scope.map((p) => p.format).filter((x): x is string => Boolean(x)))];
+    return [...new Set(scope.flatMap((p) => p.formats))];
   }, [projects, f.disc]);
 
   const activePairs = ([["disc", f.disc], ["fmt", f.fmt], ["role", f.role], ["collab", f.collab]] as const).filter(
@@ -202,7 +201,7 @@ export default function ArchiveIndex({
         <div className="arch-bar">
           <div className="arch-filters">
             <span className="arch-lbl">Discipline</span>
-            {DISCIPLINES.filter((d) => projects.some((p) => p.disciplines.includes(d))).map((d) => (
+            {facetOptions.disc.map((d) => (
               <button key={d} type="button" className="arch-chip" aria-pressed={f.disc === d} onClick={() => toggle("disc", d)}>
                 {d}
               </button>
@@ -292,7 +291,7 @@ function ListView({ rows, onFilter }: { rows: Project[]; onFilter: (k: FacetKey,
         <colgroup>
           <col style={{ width: "86px" }} />
           <col style={{ width: "26%" }} />
-          <col style={{ width: "132px" }} />
+          <col style={{ width: "148px" }} />
           <col style={{ width: "15%" }} />
           <col style={{ width: "13%" }} />
           <col style={{ width: "15%" }} />
@@ -317,13 +316,17 @@ function ListView({ rows, onFilter }: { rows: Project[]; onFilter: (k: FacetKey,
                 <TitleLink p={p} className="arch-worklink">{p.title}</TitleLink>
                 {p.featured && <span className="arch-star" aria-hidden> ✳</span>}
               </td>
-              <td className="arch-num">{formatTimelineDate(p.date)}</td>
+              <td className="arch-num">{formatTimelineDate(p.date, p.date_precision)}</td>
               <td>
                 {p.disciplines.length ? p.disciplines.map((d, i) => (
                   <div key={d}>{i === 0 && <span className="arch-dot" aria-hidden />}<FacetBtn k="disc" v={d} secondary={i > 0} onFilter={onFilter} /></div>
                 )) : <span className="arch-muted">—</span>}
               </td>
-              <td>{p.format ? <FacetBtn k="fmt" v={p.format} onFilter={onFilter} /> : <span className="arch-muted">—</span>}</td>
+              <td>
+                {p.formats.length ? p.formats.map((format, i) => (
+                  <div key={format}>{i === 0 && <span className="arch-dot" aria-hidden />}<FacetBtn k="fmt" v={format} secondary={i > 0} onFilter={onFilter} /></div>
+                )) : <span className="arch-muted">—</span>}
+              </td>
               <td>
                 {p.roles.length ? p.roles.map((r, i) => (
                   <span key={r}>{i > 0 && ", "}<FacetBtn k="role" v={r} secondary={i > 0} onFilter={onFilter} /></span>
@@ -349,7 +352,7 @@ function ListView({ rows, onFilter }: { rows: Project[]; onFilter: (k: FacetKey,
             <TitleLink p={p} className="arch-mobile-thumb"><Thumb p={p} /></TitleLink>
             <div className="arch-mobile-copy">
               <div className="arch-mobile-meta">
-                <span>{formatTimelineDate(p.date)}</span>
+                <span>{formatTimelineDate(p.date, p.date_precision)}</span>
                 {p.disciplines[0] && (
                   <button type="button" onClick={() => onFilter("disc", p.disciplines[0])}>{p.disciplines[0]}</button>
                 )}
@@ -387,7 +390,7 @@ function GridView({ rows, onFilter }: { rows: Project[]; onFilter: (k: FacetKey,
             )}
             <div className="arch-info">
               {p.featured && <span className="arch-fstar" aria-hidden>✳</span>}
-              <span className="arch-cn">{formatTimelineDate(p.date)}</span>
+              <span className="arch-cn">{formatTimelineDate(p.date, p.date_precision)}</span>
               <div className="arch-ct">{p.title}</div>
               <div className="arch-cd">
                 {p.roles[0] && <button type="button" className="arch-cx" onClick={() => onFilter("role", p.roles[0])}>{p.roles[0]}</button>}
@@ -580,7 +583,7 @@ const ARCH_CSS = `
 .arch-idx tbody tr.is-featured .arch-muted{opacity:.48}
 .arch-star{position:absolute;z-index:0;right:-10px;top:50%;transform:translateY(-46%);pointer-events:none;
   color:var(--featured-star);font-size:106px;font-weight:400;line-height:1}
-.arch-num{white-space:nowrap;font-variant-numeric:tabular-nums}
+.arch-num{white-space:normal;overflow:hidden;overflow-wrap:normal;word-break:normal;line-height:1.35;font-variant-numeric:tabular-nums}
 .arch-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin:0 6px 1px 0;vertical-align:middle}
 .arch-v{background:none;border:none;color:inherit;padding:0;font:inherit;text-align:left}
 .arch-v:hover{text-decoration:underline;text-underline-offset:2px}

@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useId, useRef, useState, useTransition } from "react";
-import type { Project } from "@/lib/types";
-import { renameFormatAction, saveProjectAction } from "@/lib/actions";
-import { DISCIPLINES, ROLES } from "@/lib/taxonomy";
+import type { DatePrecision, Project } from "@/lib/types";
+import { renameTaxonomyValueAction, saveProjectAction } from "@/lib/actions";
+import type { TaxonomyFacet, TaxonomyOptions } from "@/lib/formatTaxonomy";
 import RichTextEditor from "./RichTextEditor";
 import { uploadFile } from "./upload";
 import { inputClass, labelClass, btnPrimary, btnGhost } from "./ui";
@@ -24,31 +24,60 @@ function ThumbnailPreview({ src }: { src: string }) {
   return <img src={src} alt="" className="admin-media-preview" />;
 }
 
-/**
- * Multi-value tag input. Order matters: the FIRST value is the primary (drives
- * display); click a non-primary chip to promote it. Emits nothing itself — the
- * parent serializes the array to a hidden JSON input on submit.
- */
-function TagField({
+function dateInputValue(date: string, precision: DatePrecision): string {
+  if (precision === "year") return date.slice(0, 4);
+  if (precision === "month") return date.slice(0, 7);
+  return date.slice(0, 10);
+}
+
+function convertDateInput(value: string, nextPrecision: DatePrecision): string {
+  const today = new Date().toISOString().slice(0, 10);
+  const year = /^\d{4}/.test(value) ? value.slice(0, 4) : today.slice(0, 4);
+  const month = /^\d{4}-(0[1-9]|1[0-2])/.test(value)
+    ? value.slice(0, 7)
+    : `${year}-${today.slice(5, 7)}`;
+  if (nextPrecision === "year") return year;
+  if (nextPrecision === "month") return month;
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : `${month}-01`;
+}
+
+/** One growable, editable multi-value control shared by every project facet. */
+function TaxonomyField({
   label,
   hint,
+  facet,
   values,
   onChange,
   suggestions,
+  discipline,
+  disabled = false,
+  onRename,
 }: {
   label: string;
   hint: string;
+  facet: TaxonomyFacet;
   values: string[];
   onChange: (v: string[]) => void;
   suggestions: readonly string[];
+  discipline?: string | null;
+  disabled?: boolean;
+  onRename: (facet: TaxonomyFacet, fromValue: string, toValue: string) => void;
 }) {
   const [draft, setDraft] = useState("");
   const [open, setOpen] = useState(false);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [renamePending, startRenameTransition] = useTransition();
   const menuId = useId();
   const availableSuggestions = suggestions.filter(
     (suggestion) =>
-      !values.some((value) => value.toLowerCase() === suggestion.toLowerCase()) &&
       (!draft.trim() || suggestion.toLowerCase().includes(draft.trim().toLowerCase()))
+  );
+  const isNewValue = Boolean(
+    draft.trim() && !suggestions.some((suggestion) =>
+      suggestion.toLowerCase() === draft.trim().toLowerCase()
+    )
   );
 
   function add(raw: string) {
@@ -60,6 +89,40 @@ function TagField({
   }
   const remove = (v: string) => onChange(values.filter((x) => x !== v));
   const makePrimary = (v: string) => onChange([v, ...values.filter((x) => x !== v)]);
+
+  function beginRename(option: string) {
+    setRenaming(option);
+    setRenameDraft(option);
+    setRenameError(null);
+    setOpen(true);
+  }
+
+  function commitRename() {
+    const next = renameDraft.trim();
+    if (!renaming || !next || (facet === "format" && !discipline)) return;
+    if (next === renaming) {
+      setRenaming(null);
+      return;
+    }
+
+    const fd = new FormData();
+    fd.set("facet", facet);
+    fd.set("from_value", renaming);
+    fd.set("to_value", next);
+    if (discipline) fd.set("discipline", discipline);
+
+    setRenameError(null);
+    startRenameTransition(async () => {
+      try {
+        await renameTaxonomyValueAction(fd);
+        onRename(facet, renaming, next);
+        setRenaming(null);
+        setDraft("");
+      } catch (error) {
+        setRenameError(error instanceof Error ? error.message : `Could not rename ${label.toLowerCase()}`);
+      }
+    });
+  }
 
   return (
     <div className="admin-field">
@@ -89,13 +152,17 @@ function TagField({
       <div
         className="admin-combobox"
         onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            setOpen(false);
+            setRenaming(null);
+          }
         }}
       >
         <div className="admin-tag-entry">
           <div className="admin-format-control">
             <input
               value={draft}
+              disabled={disabled}
               onFocus={() => setOpen(true)}
               onChange={(event) => {
                 setDraft(event.target.value);
@@ -110,7 +177,7 @@ function TagField({
                 }
               }}
               className={inputClass}
-              placeholder="Type a new value or choose one…"
+              placeholder={disabled ? "Select a primary discipline first" : "Type a new value or choose one…"}
               role="combobox"
               aria-expanded={open}
               aria-controls={menuId}
@@ -119,163 +186,28 @@ function TagField({
             <button
               type="button"
               className="admin-combobox-toggle"
+              disabled={disabled}
               onClick={() => setOpen((current) => !current)}
               aria-label={`Show ${label.toLowerCase()} options`}
             >
               ⌄
             </button>
           </div>
-          <button type="button" onClick={() => add(draft)} className={btnGhost}>Add</button>
+          <button type="button" disabled={disabled} onClick={() => add(draft)} className={btnGhost}>Add</button>
         </div>
-        {open && availableSuggestions.length > 0 && (
-          <div className="admin-option-menu" id={menuId} role="listbox">
-            {availableSuggestions.map((suggestion) => (
-              <button
-                key={suggestion}
-                type="button"
-                className="admin-option-select"
-                role="option"
-                aria-selected="false"
-                onClick={() => add(suggestion)}
-              >
-                {suggestion}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      <p className="admin-hint">{hint}</p>
-    </div>
-  );
-}
-
-function FormatField({
-  discipline,
-  value,
-  options,
-  onChange,
-  onRename,
-}: {
-  discipline: string | null;
-  value: string;
-  options: string[];
-  onChange: (value: string) => void;
-  onRename: (fromFormat: string, toFormat: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
-  const [renameError, setRenameError] = useState<string | null>(null);
-  const [renamePending, startRenameTransition] = useTransition();
-  const menuId = useId();
-  const filteredOptions = options.filter(
-    (option) => !query.trim() || option.toLowerCase().includes(query.trim().toLowerCase())
-  );
-  const isNewValue = Boolean(
-    value.trim() && !options.some((option) => option.toLowerCase() === value.trim().toLowerCase())
-  );
-
-  function beginRename(option: string) {
-    setRenaming(option);
-    setRenameDraft(option);
-    setRenameError(null);
-    setOpen(true);
-  }
-
-  function commitRename() {
-    const next = renameDraft.trim();
-    if (!discipline || !renaming || !next) return;
-    if (next === renaming) {
-      setRenaming(null);
-      return;
-    }
-
-    const fd = new FormData();
-    fd.set("discipline", discipline);
-    fd.set("from_format", renaming);
-    fd.set("to_format", next);
-    setRenameError(null);
-    startRenameTransition(async () => {
-      try {
-        await renameFormatAction(fd);
-        onRename(renaming, next);
-        setRenaming(null);
-        setQuery("");
-      } catch (error) {
-        setRenameError(error instanceof Error ? error.message : "Could not rename format");
-      }
-    });
-  }
-
-  return (
-    <div className="admin-field">
-      <label className={labelClass}>Format{discipline ? ` · ${discipline}` : ""}</label>
-      <input type="hidden" name="format" value={value} />
-      <div
-        className="admin-combobox"
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) {
-            setOpen(false);
-            setRenaming(null);
-          }
-        }}
-      >
-        <div className="admin-format-control">
-          <input
-            value={value}
-            disabled={!discipline}
-            onFocus={() => {
-              setQuery("");
-              setOpen(true);
-            }}
-            onChange={(event) => {
-              onChange(event.target.value);
-              setQuery(event.target.value);
-              setOpen(true);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                setOpen(false);
-              } else if (event.key === "Escape") {
-                setOpen(false);
-              }
-            }}
-            className={inputClass}
-            placeholder={discipline ? "Type a new format or choose one…" : "Select a discipline first"}
-            role="combobox"
-            aria-expanded={open}
-            aria-controls={menuId}
-            aria-autocomplete="list"
-          />
-          <button
-            type="button"
-            className="admin-combobox-toggle"
-            disabled={!discipline}
-            onClick={() => {
-              setQuery("");
-              setOpen((current) => !current);
-            }}
-            aria-label="Show format options"
-          >
-           ⌄
-          </button>
-        </div>
-
-        {open && discipline && (
+        {open && !disabled && (
           <div className="admin-option-menu is-format-menu" id={menuId} role="listbox">
             {isNewValue && (
-              <button type="button" className="admin-option-select is-create" onClick={() => setOpen(false)}>
-                Use “{value.trim()}” as a new format
+              <button type="button" className="admin-option-select is-create" onClick={() => add(draft)}>
+                Add “{draft.trim()}”
               </button>
             )}
-            {filteredOptions.length === 0 && !isNewValue && (
-              <p className="admin-option-empty">No saved formats yet. Type the first one above.</p>
+            {availableSuggestions.length === 0 && !isNewValue && (
+              <p className="admin-option-empty">No saved options yet. Type the first one above.</p>
             )}
-            {filteredOptions.map((option) => (
-              renaming === option ? (
-                <div className="admin-option-edit" key={option}>
+            {availableSuggestions.map((suggestion) => (
+              renaming === suggestion ? (
+                <div className="admin-option-edit" key={suggestion}>
                   <input
                     value={renameDraft}
                     onChange={(event) => setRenameDraft(event.target.value)}
@@ -289,31 +221,28 @@ function FormatField({
                     }}
                     className="admin-option-edit-input"
                     autoFocus
-                    aria-label={`Rename ${option}`}
+                    aria-label={`Rename ${suggestion}`}
                   />
                   <button type="button" onClick={commitRename} disabled={renamePending}>Save</button>
                   <button type="button" onClick={() => setRenaming(null)}>Cancel</button>
                 </div>
               ) : (
-                <div className="admin-option-row" key={option}>
+                <div className="admin-option-row" key={suggestion}>
                   <button
                     type="button"
                     className="admin-option-select"
                     role="option"
-                    aria-selected={value === option}
-                    onClick={() => {
-                      onChange(option);
-                      setOpen(false);
-                    }}
+                    aria-selected={values.includes(suggestion)}
+                    onClick={() => add(suggestion)}
                   >
-                    {option}
+                    {suggestion}
                   </button>
                   <button
                     type="button"
                     className="admin-option-edit-button"
-                    onClick={() => beginRename(option)}
-                    title={`Rename ${option}`}
-                    aria-label={`Rename ${option}`}
+                    onClick={() => beginRename(suggestion)}
+                    title={`Rename ${suggestion}`}
+                    aria-label={`Rename ${suggestion}`}
                   >
                     <span aria-hidden>✎</span>
                   </button>
@@ -324,41 +253,42 @@ function FormatField({
           </div>
         )}
       </div>
-      <p className="admin-hint">
-        {discipline
-          ? "Choose an existing format, type a new one, or use the edit icon to rename it everywhere."
-          : "Choose a primary discipline to add a format."}
-      </p>
+      <p className="admin-hint">{hint}</p>
     </div>
   );
 }
 
 export default function ProjectEditor({
   project,
-  knownCollaborators = [],
-  knownFormatsByDiscipline = {},
+  knownTaxonomy,
   onClose,
-  onFormatsChanged,
+  onTaxonomyChanged,
   onSaved,
 }: {
   project: Project | null;
-  knownCollaborators?: string[];
-  knownFormatsByDiscipline?: Record<string, string[]>;
+  knownTaxonomy: TaxonomyOptions;
   onClose: () => void;
-  onFormatsChanged?: () => void;
+  onTaxonomyChanged?: () => void;
   onSaved: () => void;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [pending, startTransition] = useTransition();
 
   const [linkType, setLinkType] = useState<Project["link_type"]>(project?.link_type ?? "page");
-  const [disciplines, setDisciplines] = useState<string[]>(project?.disciplines ?? []);
-  const [format, setFormat] = useState(project?.format ?? "");
-  const [formatOptions, setFormatOptions] = useState<Record<string, string[]>>(() =>
-    Object.fromEntries(
-      Object.entries(knownFormatsByDiscipline).map(([discipline, formats]) => [discipline, [...formats]])
-    )
+  const [datePrecision, setDatePrecision] = useState<DatePrecision>(project?.date_precision ?? "day");
+  const [dateValue, setDateValue] = useState(() =>
+    dateInputValue(project?.date ?? new Date().toISOString().slice(0, 10), project?.date_precision ?? "day")
   );
+  const [disciplines, setDisciplines] = useState<string[]>(project?.disciplines ?? []);
+  const [formats, setFormats] = useState<string[]>(project?.formats ?? []);
+  const [taxonomy, setTaxonomy] = useState<TaxonomyOptions>(() => ({
+    disciplines: [...knownTaxonomy.disciplines],
+    formatsByDiscipline: Object.fromEntries(
+      Object.entries(knownTaxonomy.formatsByDiscipline).map(([discipline, values]) => [discipline, [...values]])
+    ),
+    roles: [...knownTaxonomy.roles],
+    collaborators: [...knownTaxonomy.collaborators],
+  }));
   const [roles, setRoles] = useState<string[]>(project?.roles ?? []);
   const [collaborators, setCollaborators] = useState<string[]>(project?.collaborators ?? []);
   const [content, setContent] = useState(project?.content ?? "");
@@ -372,25 +302,56 @@ export default function ProjectEditor({
     setThumbnail((current) => current || url);
   }, []);
   const primaryDiscipline = disciplines[0] ?? null;
-  const availableFormats = primaryDiscipline ? (formatOptions[primaryDiscipline] ?? []) : [];
+  const availableFormats = primaryDiscipline ? (taxonomy.formatsByDiscipline[primaryDiscipline] ?? []) : [];
 
   function updateDisciplines(next: string[]) {
     const primaryChanged = next[0] !== disciplines[0];
     setDisciplines(next);
-    if (primaryChanged) setFormat("");
+    if (primaryChanged) setFormats([]);
   }
 
-  function handleFormatRename(fromFormat: string, toFormat: string) {
-    if (!primaryDiscipline) return;
-    setFormatOptions((current) => {
-      const next = { ...current };
-      next[primaryDiscipline] = [...new Set(
-        (current[primaryDiscipline] ?? []).map((option) => option === fromFormat ? toFormat : option)
-      )].sort();
-      return next;
+  function renamed(values: string[], fromValue: string, toValue: string): string[] {
+    return [...new Set(values.map((value) => value === fromValue ? toValue : value))];
+  }
+
+  function handleTaxonomyRename(facet: TaxonomyFacet, fromValue: string, toValue: string) {
+    setTaxonomy((current) => {
+      if (facet === "discipline") {
+        const formatsByDiscipline = { ...current.formatsByDiscipline };
+        const movedFormats = formatsByDiscipline[fromValue] ?? [];
+        delete formatsByDiscipline[fromValue];
+        formatsByDiscipline[toValue] = [...new Set([
+          ...(formatsByDiscipline[toValue] ?? []),
+          ...movedFormats,
+        ])].sort();
+        return {
+          ...current,
+          disciplines: renamed(current.disciplines, fromValue, toValue).sort(),
+          formatsByDiscipline,
+        };
+      }
+      if (facet === "format" && primaryDiscipline) {
+        return {
+          ...current,
+          formatsByDiscipline: {
+            ...current.formatsByDiscipline,
+            [primaryDiscipline]: renamed(
+              current.formatsByDiscipline[primaryDiscipline] ?? [],
+              fromValue,
+              toValue
+            ).sort(),
+          },
+        };
+      }
+      const key = facet === "role" ? "roles" : "collaborators";
+      return { ...current, [key]: renamed(current[key], fromValue, toValue).sort() };
     });
-    setFormat((current) => current === fromFormat ? toFormat : current);
-    onFormatsChanged?.();
+
+    if (facet === "discipline") setDisciplines((values) => renamed(values, fromValue, toValue));
+    if (facet === "format") setFormats((values) => renamed(values, fromValue, toValue));
+    if (facet === "role") setRoles((values) => renamed(values, fromValue, toValue));
+    if (facet === "collaborator") setCollaborators((values) => renamed(values, fromValue, toValue));
+    onTaxonomyChanged?.();
   }
 
   function submit(e: React.FormEvent) {
@@ -398,6 +359,7 @@ export default function ProjectEditor({
     setError(null);
     const fd = new FormData(formRef.current!);
     fd.set("disciplines", JSON.stringify(disciplines));
+    fd.set("formats", JSON.stringify(formats));
     fd.set("roles", JSON.stringify(roles));
     fd.set("collaborators", JSON.stringify(collaborators));
     startTransition(async () => {
@@ -452,13 +414,35 @@ export default function ProjectEditor({
                 <div className="admin-field-grid is-title-row">
                   <div className="admin-field">
                     <label className={labelClass}>Date</label>
-                    <input
-                      type="date"
-                      name="date"
-                      defaultValue={project?.date ?? new Date().toISOString().slice(0, 10)}
-                      className={inputClass}
-                      required
-                    />
+                    <div className="admin-date-entry">
+                      <select
+                        name="date_precision"
+                        value={datePrecision}
+                        onChange={(event) => {
+                          const next = event.target.value as DatePrecision;
+                          setDateValue((current) => convertDateInput(current, next));
+                          setDatePrecision(next);
+                        }}
+                        className={inputClass}
+                        aria-label="Date precision"
+                      >
+                        <option value="day">Exact date</option>
+                        <option value="month">Month &amp; year</option>
+                        <option value="year">Year only</option>
+                      </select>
+                      <input
+                        key={datePrecision}
+                        type={datePrecision === "year" ? "number" : datePrecision === "month" ? "month" : "date"}
+                        name="date"
+                        value={dateValue}
+                        onChange={(event) => setDateValue(event.target.value)}
+                        min={datePrecision === "year" ? 1000 : undefined}
+                        max={datePrecision === "year" ? 9999 : undefined}
+                        placeholder={datePrecision === "year" ? "YYYY" : undefined}
+                        className={inputClass}
+                        required
+                      />
+                    </div>
                   </div>
                   <div className="admin-field">
                     <label className={labelClass}>Title</label>
@@ -485,35 +469,47 @@ export default function ProjectEditor({
               </header>
               <div className="admin-section-content admin-field-stack">
                 <div className="admin-field-grid">
-                  <TagField
+                  <TaxonomyField
                     label="Disciplines"
+                    facet="discipline"
                     hint="The first discipline is primary; every value remains filterable."
                     values={disciplines}
                     onChange={updateDisciplines}
-                    suggestions={DISCIPLINES}
+                    suggestions={taxonomy.disciplines}
+                    onRename={handleTaxonomyRename}
                   />
-                  <FormatField
+                  <TaxonomyField
+                    label={primaryDiscipline ? `Formats · ${primaryDiscipline}` : "Formats"}
+                    facet="format"
+                    hint={primaryDiscipline
+                      ? "The first format is primary; every value remains filterable."
+                      : "Choose a primary discipline before adding formats."}
                     discipline={primaryDiscipline}
-                    value={format}
-                    options={availableFormats}
-                    onChange={setFormat}
-                    onRename={handleFormatRename}
+                    disabled={!primaryDiscipline}
+                    values={formats}
+                    suggestions={availableFormats}
+                    onChange={setFormats}
+                    onRename={handleTaxonomyRename}
                   />
                 </div>
                 <div className="admin-field-grid">
-                  <TagField
+                  <TaxonomyField
                     label="Roles"
+                    facet="role"
                     hint="The first value is the lead credit."
                     values={roles}
                     onChange={setRoles}
-                    suggestions={ROLES}
+                    suggestions={taxonomy.roles}
+                    onRename={handleTaxonomyRename}
                   />
-                  <TagField
+                  <TaxonomyField
                     label="Collaborators"
+                    facet="collaborator"
                     hint="The first value is the collaborator shown in the index."
                     values={collaborators}
                     onChange={setCollaborators}
-                    suggestions={knownCollaborators}
+                    suggestions={taxonomy.collaborators}
+                    onRename={handleTaxonomyRename}
                   />
                 </div>
               </div>

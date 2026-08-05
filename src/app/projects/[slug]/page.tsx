@@ -46,7 +46,7 @@ export default async function ProjectPage({
       <article className="project-article">
         <header className="project-titleblock">
           <p className="project-kicker">
-            <span>{formatTimelineDate(project.date)}</span>
+            <span>{formatTimelineDate(project.date, project.date_precision)}</span>
             {project.disciplines[0] && <span>{project.disciplines[0]}</span>}
             {project.format && <span>{project.format}</span>}
           </p>

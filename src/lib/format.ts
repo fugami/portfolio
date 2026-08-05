@@ -1,4 +1,4 @@
-import type { Role } from "./types";
+import type { DatePrecision, Role } from "./types";
 
 const MONTHS = [
   "January",
@@ -15,13 +15,18 @@ const MONTHS = [
   "December",
 ] as const;
 
-/** ISO yyyy-mm-dd -> "May 5, 2026" used throughout the site. */
-export function formatTimelineDate(iso: string): string {
+/** Render a stored ISO date at the precision that is actually known. */
+export function formatTimelineDate(iso: string, precision: DatePrecision = "day"): string {
   const [y, m, d] = iso.split("-");
-  if (!y || !m || !d) return iso;
+  if (!y) return iso;
+  if (precision === "year") return y;
+  if (!m) return iso;
   const month = Number(m);
+  if (!Number.isInteger(month) || month < 1 || month > 12) return iso;
+  if (precision === "month") return `${MONTHS[month - 1]} ${y}`;
+  if (!d) return iso;
   const day = Number(d);
-  if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(day) || day < 1 || day > 31) {
+  if (!Number.isInteger(day) || day < 1 || day > 31) {
     return iso;
   }
   return `${MONTHS[month - 1]} ${day}, ${y}`;

@@ -12,7 +12,7 @@ create table if not exists public.projects (
   -- v2 archive model: multi-value facets. Element 0 is the PRIMARY (drives
   -- display); filtering matches ANY element.
   disciplines   text[] not null default '{}',  -- e.g. {"Fashion","Film & Video"}
-  format        text,                            -- optional medium sub-tag
+  format        text,                            -- format value(s) + optional date-precision metadata
   roles         text[] not null default '{}',   -- credits; roles[1] is the lead
   collaborators text[] not null default '{}',   -- blurred client/collaborator
   featured      boolean not null default false,

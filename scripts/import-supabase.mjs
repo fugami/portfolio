@@ -44,12 +44,23 @@ async function readStore() {
 }
 
 function projectRow(p) {
+  const formats = Array.isArray(p.formats)
+    ? p.formats.map((value) => String(value).trim()).filter(Boolean)
+    : p.format
+      ? [p.format]
+      : [];
+  const datePrecision = p.date_precision === "year" || p.date_precision === "month"
+    ? p.date_precision
+    : "day";
+  const storedFormat = datePrecision === "day"
+    ? (formats.length > 1 ? JSON.stringify(formats) : formats[0] ?? null)
+    : JSON.stringify({ formats, datePrecision });
   return {
     id: p.id,
     date: p.date,
     title: p.title,
     disciplines: Array.isArray(p.disciplines) ? p.disciplines : [],
-    format: p.format ?? null,
+    format: storedFormat,
     roles: Array.isArray(p.roles) ? p.roles : [],
     collaborators: Array.isArray(p.collaborators) ? p.collaborators : [],
     featured: Boolean(p.featured),

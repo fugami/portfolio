@@ -44,7 +44,7 @@ function unique(values: Array<string | null | undefined>): string[] {
 export function buildFacetOptions(projects: Project[]): FacetOptions {
   return {
     disc: unique(projects.flatMap((project) => project.disciplines)),
-    fmt: unique(projects.map((project) => project.format)),
+    fmt: unique(projects.flatMap((project) => project.formats)),
     role: unique(projects.flatMap((project) => project.roles)),
     collab: unique(projects.flatMap((project) => project.collaborators)),
   };

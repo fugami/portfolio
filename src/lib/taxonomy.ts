@@ -1,6 +1,6 @@
-// Controlled-but-growable discipline/role vocabularies, plus helpers that map
-// legacy freeform fields onto the v2 model. Formats are intentionally derived
-// from project records so the admin can add and rename them without code edits.
+// Starter discipline/role vocabularies, plus helpers that map legacy freeform
+// fields onto the current model. The admin's live vocabulary is derived from
+// saved project records so custom values remain available without code edits.
 
 import type { Project } from "./types";
 
@@ -89,6 +89,8 @@ export function canonCollaborator(raw: string): string {
 // ---------------------------------------------------------------------------
 
 type LegacyProject = Partial<Project> & {
+  formats?: string[];
+  format?: string | null;
   type?: string;
   role?: string;
   client?: string;
@@ -103,12 +105,37 @@ export function normalizeProject(input: LegacyProject): Project {
   // Fall back to the legacy fields only when the v2 array is empty/absent, so
   // callers can pass `disciplines: []` and still get legacy `type` mapped.
   let disciplines = input.disciplines ?? [];
-  let format = input.format ?? null;
+  let formats = Array.isArray(input.formats) ? input.formats : [];
+  let datePrecision = input.date_precision ?? "day";
+  if (formats.length === 0 && input.format) {
+    // Multiple formats and partial-date precision share a small JSON envelope
+    // in the existing Supabase `format` text column. Plain strings and the
+    // earlier JSON-array representation remain fully supported.
+    try {
+      const parsed = JSON.parse(input.format);
+      if (Array.isArray(parsed)) {
+        formats = parsed.map((value) => String(value).trim()).filter(Boolean);
+      } else if (parsed && typeof parsed === "object") {
+        const envelope = parsed as { formats?: unknown; datePrecision?: unknown };
+        if (Array.isArray(envelope.formats)) {
+          formats = envelope.formats.map((value) => String(value).trim()).filter(Boolean);
+        }
+        if (envelope.datePrecision === "month" || envelope.datePrecision === "year") {
+          datePrecision = envelope.datePrecision;
+        }
+      } else {
+        formats = [input.format];
+      }
+    } catch {
+      formats = [input.format];
+    }
+  }
   if (disciplines.length === 0 && input.type) {
     const mapped = mapLegacyType(input.type);
     disciplines = mapped.disciplines;
-    if (!format) format = mapped.format;
+    if (formats.length === 0 && mapped.format) formats = [mapped.format];
   }
+  formats = [...new Set(formats.map((value) => value.trim()).filter(Boolean))];
 
   let roles = input.roles ?? [];
   if (roles.length === 0 && input.role) roles = splitRoles(input.role);
@@ -122,9 +149,11 @@ export function normalizeProject(input: LegacyProject): Project {
   return {
     id: input.id!,
     date: input.date ?? "",
+    date_precision: datePrecision,
     title: input.title ?? "",
     disciplines,
-    format,
+    formats,
+    format: formats[0] ?? null,
     roles,
     collaborators,
     featured: Boolean(input.featured),
@@ -143,5 +172,6 @@ export function normalizeProject(input: LegacyProject): Project {
 // ---------------------------------------------------------------------------
 
 export const primaryDiscipline = (p: Project): string => p.disciplines[0] ?? "";
+export const primaryFormat = (p: Project): string => p.formats[0] ?? "";
 export const primaryRole = (p: Project): string => p.roles[0] ?? "";
 export const primaryCollaborator = (p: Project): string => p.collaborators[0] ?? "";

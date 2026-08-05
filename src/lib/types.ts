@@ -1,20 +1,23 @@
-// Shared data model. These shapes map 1:1 to the Supabase tables defined in
-// supabase/schema.sql, and to the local data/store.json fallback used until
-// Supabase is configured.
+// Shared data model. Supabase rows are normalized into these shapes by data.ts;
+// the local data/store.json fallback may contain either legacy or current rows.
 //
 // v2 archive model (Figures-of-Speech-style index):
-//   - disciplines / roles / collaborators are MULTI-VALUE. Sorting & filtering
+//   - disciplines / formats / roles / collaborators are MULTI-VALUE. Sorting & filtering
 //     match on ANY value; the PRIMARY value (index 0) drives display.
-//   - `format` is an optional medium sub-tag under the primary discipline.
+//   - formats are medium sub-tags under the primary discipline. The legacy
+//     `format` alias remains for old rows and the existing Supabase text column.
 //   - `thumbnail` is auto-derived from the asset (screenshot pipeline); it can be
 //     overridden by hand. `cover_image` remains the hero for /projects/[slug].
 
 export type LinkType = "external" | "page";
+export type DatePrecision = "day" | "month" | "year";
 
 export type Project = {
   id: string;
-  /** ISO date (yyyy-mm-dd). Rendered as YY.MM.DD in the timeline. */
+  /** Sortable ISO date. Unknown month/day values are stored as January/first. */
   date: string;
+  /** Controls whether the public date shows a day, a month, or only a year. */
+  date_precision: DatePrecision;
   title: string;
   /**
    * Disciplines this work belongs to. `disciplines[0]` is the PRIMARY —
@@ -22,7 +25,9 @@ export type Project = {
    * e.g. ["Fashion", "Film & Video"].
    */
   disciplines: string[];
-  /** Optional medium sub-tag under the primary discipline, e.g. "Documentary". */
+  /** Formats under the primary discipline. `formats[0]` is the PRIMARY. */
+  formats: string[];
+  /** Primary-format compatibility alias for legacy rows and storage. */
   format: string | null;
   /**
    * Jordan's credits. `roles[0]` is the LEAD credit shown in the index; the rest

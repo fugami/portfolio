@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Project, Role } from "@/lib/types";
 import { formatTimelineDate, formatRolePeriod } from "@/lib/format";
-import { buildFormatsByDiscipline } from "@/lib/formatTaxonomy";
+import { buildTaxonomyOptions } from "@/lib/formatTaxonomy";
 import { deleteProjectAction, deleteRoleAction } from "@/lib/actions";
 import ProjectEditor from "./ProjectEditor";
 import RoleEditor from "./RoleEditor";
@@ -28,7 +28,7 @@ export default function AdminDashboard({
   ); // undefined = not editing, null = new
   const [editingRole, setEditingRole] = useState<Role | null | undefined>(undefined);
   const [pending, startTransition] = useTransition();
-  const knownFormatsByDiscipline = buildFormatsByDiscipline(projects);
+  const knownTaxonomy = buildTaxonomyOptions(projects);
 
   function refresh() {
     startTransition(() => router.refresh());
@@ -79,7 +79,7 @@ export default function AdminDashboard({
           {projects.map((p) => (
             <article key={p.id} className={`${cardClass}${p.featured ? " is-featured" : ""}`}>
               <time className="admin-record-date" dateTime={p.date}>
-                {formatTimelineDate(p.date)}
+                {formatTimelineDate(p.date, p.date_precision)}
               </time>
               <div className="admin-record-main">
                 <div className="admin-record-title">
@@ -144,10 +144,9 @@ export default function AdminDashboard({
       {editingProject !== undefined && (
         <ProjectEditor
           project={editingProject}
-          knownCollaborators={[...new Set(projects.flatMap((p) => p.collaborators))].sort()}
-          knownFormatsByDiscipline={knownFormatsByDiscipline}
+          knownTaxonomy={knownTaxonomy}
           onClose={() => setEditingProject(undefined)}
-          onFormatsChanged={refresh}
+          onTaxonomyChanged={refresh}
           onSaved={() => {
             setEditingProject(undefined);
             refresh();

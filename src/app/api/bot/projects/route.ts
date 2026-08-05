@@ -18,7 +18,7 @@ import { upsertProject, getProjects, isReadOnlyDeployment } from "@/lib/data";
 import { normalizeExternalUrl } from "@/lib/format";
 import { normalizeProject } from "@/lib/taxonomy";
 import { resolveThumbnail } from "@/lib/thumbnail";
-import type { Project, LinkType } from "@/lib/types";
+import type { DatePrecision, Project, LinkType } from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -80,14 +80,26 @@ export async function POST(req: Request) {
 
   let slug = s("slug") || null;
   if (link_type === "page" && !slug) slug = slugify(title) || id;
+  const rawDatePrecision = s("date_precision");
+  const datePrecision: DatePrecision = rawDatePrecision === "year" || rawDatePrecision === "month"
+    ? rawDatePrecision
+    : "day";
+  const rawDate = s("date") || new Date().toISOString().slice(0, 10);
+  const date = datePrecision === "year" && /^\d{4}$/.test(rawDate)
+    ? `${rawDate}-01-01`
+    : datePrecision === "month" && /^\d{4}-\d{2}$/.test(rawDate)
+      ? `${rawDate}-01`
+      : rawDate;
 
   // Accept v2 arrays directly; fall back to legacy type/role/client via
   // normalizeProject so older callers keep working.
   const project: Project = normalizeProject({
     id,
-    date: s("date") || new Date().toISOString().slice(0, 10),
+    date,
+    date_precision: datePrecision,
     title,
     disciplines: strArr("disciplines"),
+    formats: strArr("formats"),
     format: s("format") || null,
     roles: strArr("roles"),
     collaborators: strArr("collaborators"),

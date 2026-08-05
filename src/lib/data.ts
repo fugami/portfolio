@@ -6,7 +6,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import type { Project, Role, Store } from "./types";
 import { normalizeProject } from "./taxonomy";
-import { projectHasScopedFormat } from "./formatTaxonomy";
+import type { TaxonomyFacet } from "./formatTaxonomy";
 import {
   getSupabaseReadClient,
   getSupabaseWriteClient,
@@ -73,6 +73,21 @@ const byStartYearDesc = (a: Role, b: Role) => b.start_year - a.start_year;
  * blank the page. Idempotent for rows that are already v2.
  */
 const toV2 = (row: unknown): Project => normalizeProject(row as Parameters<typeof normalizeProject>[0]);
+
+/** Keep the existing Supabase columns backward compatible without a migration. */
+function storedFormat(project: Pick<Project, "formats" | "date_precision">): string | null {
+  const { formats, date_precision } = project;
+  if (date_precision !== "day") {
+    return JSON.stringify({ formats, datePrecision: date_precision });
+  }
+  if (formats.length === 0) return null;
+  return formats.length === 1 ? formats[0] : JSON.stringify(formats);
+}
+
+function projectDatabaseRow(project: Project) {
+  const { formats, date_precision, ...row } = project;
+  return { ...row, format: storedFormat({ formats, date_precision }) };
+}
 
 // ---------------------------------------------------------------------------
 // Public reads
@@ -156,7 +171,7 @@ export async function getRoles(): Promise<Role[]> {
 export async function upsertProject(project: Project): Promise<void> {
   if (isSupabaseConfigured()) {
     const sb = getSupabaseWriteClient()!;
-    const { error } = await sb.from("projects").upsert(project);
+    const { error } = await sb.from("projects").upsert(projectDatabaseRow(project));
     if (error) throw error;
     return;
   }
@@ -179,47 +194,77 @@ export async function deleteProject(id: string): Promise<void> {
   await writeLocalStore(store);
 }
 
-/** Rename a format across every project whose primary discipline matches. */
-export async function renameProjectFormat(
-  discipline: string,
-  fromFormat: string,
-  toFormat: string
+function replaceValue(values: string[], fromValue: string, toValue: string): string[] {
+  return [...new Set(values.map((value) => (value === fromValue ? toValue : value)))];
+}
+
+function renameProjectTaxonomy(
+  project: Project,
+  facet: TaxonomyFacet,
+  fromValue: string,
+  toValue: string,
+  discipline?: string
+): { project: Project; changed: boolean } {
+  if (facet === "format") {
+    if (project.disciplines[0] !== discipline || !project.formats.includes(fromValue)) {
+      return { project, changed: false };
+    }
+    const formats = replaceValue(project.formats, fromValue, toValue);
+    return { project: { ...project, formats, format: formats[0] ?? null }, changed: true };
+  }
+
+  const key = facet === "discipline"
+    ? "disciplines"
+    : facet === "role"
+      ? "roles"
+      : "collaborators";
+  if (!project[key].includes(fromValue)) return { project, changed: false };
+  return {
+    project: { ...project, [key]: replaceValue(project[key], fromValue, toValue) },
+    changed: true,
+  };
+}
+
+/** Rename a saved facet value everywhere it is used. Formats stay discipline-scoped. */
+export async function renameProjectTaxonomyValue(
+  facet: TaxonomyFacet,
+  fromValue: string,
+  toValue: string,
+  discipline?: string
 ): Promise<{ count: number; slugs: string[] }> {
   if (isSupabaseConfigured()) {
     const sb = getSupabaseWriteClient()!;
-    const { data, error } = await sb
-      .from("projects")
-      .select("id, slug, disciplines, format")
-      .eq("format", fromFormat);
+    const { data, error } = await sb.from("projects").select("*");
     if (error) throw error;
 
-    const matches = (data ?? []).filter(
-      (project) =>
-        Array.isArray(project.disciplines) &&
-        projectHasScopedFormat(project, discipline, fromFormat)
-    );
-    if (matches.length === 0) return { count: 0, slugs: [] };
+    const matches = (data ?? []).map(toV2).map((project) =>
+      renameProjectTaxonomy(project, facet, fromValue, toValue, discipline)
+    ).filter((result) => result.changed);
 
-    const { error: updateError } = await sb
-      .from("projects")
-      .update({ format: toFormat })
-      .in("id", matches.map((project) => project.id));
-    if (updateError) throw updateError;
+    for (const match of matches) {
+      const { error: updateError } = await sb
+        .from("projects")
+        .upsert(projectDatabaseRow(match.project));
+      if (updateError) throw updateError;
+    }
 
     return {
       count: matches.length,
-      slugs: matches.map((project) => project.slug).filter((slug): slug is string => Boolean(slug)),
+      slugs: matches
+        .map(({ project }) => project.slug)
+        .filter((slug): slug is string => Boolean(slug)),
     };
   }
 
   const store = await readLocalStore();
   const slugs: string[] = [];
   let count = 0;
-  store.projects = store.projects.map((project) => {
-    if (!projectHasScopedFormat(project, discipline, fromFormat)) return project;
+  store.projects = store.projects.map((row) => {
+    const result = renameProjectTaxonomy(toV2(row), facet, fromValue, toValue, discipline);
+    if (!result.changed) return row;
     count += 1;
-    if (project.slug) slugs.push(project.slug);
-    return { ...project, format: toFormat };
+    if (result.project.slug) slugs.push(result.project.slug);
+    return result.project;
   });
   if (count > 0) await writeLocalStore(store);
   return { count, slugs };

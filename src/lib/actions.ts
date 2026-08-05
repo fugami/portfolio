@@ -1,17 +1,18 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { Project, Role } from "./types";
+import type { DatePrecision, Project, Role } from "./types";
 import { normalizeExternalUrl } from "./format";
 import { resolveThumbnail } from "./thumbnail";
 import {
   upsertProject,
   deleteProject,
-  renameProjectFormat,
+  renameProjectTaxonomyValue,
   upsertRole,
   deleteRole,
   isReadOnlyDeployment,
 } from "./data";
+import type { TaxonomyFacet } from "./formatTaxonomy";
 
 /** Writes are impossible on hosted deployments without a database. */
 function assertWritable() {
@@ -49,6 +50,25 @@ function arr(fd: FormData, key: string): string[] {
   return [];
 }
 
+function projectDate(fd: FormData): { date: string; date_precision: DatePrecision } {
+  const rawPrecision = str(fd, "date_precision");
+  const date_precision: DatePrecision = rawPrecision === "year" || rawPrecision === "month"
+    ? rawPrecision
+    : "day";
+  const raw = str(fd, "date");
+
+  if (date_precision === "year" && /^\d{4}$/.test(raw)) {
+    return { date: `${raw}-01-01`, date_precision };
+  }
+  if (date_precision === "month" && /^\d{4}-(0[1-9]|1[0-2])$/.test(raw)) {
+    return { date: `${raw}-01`, date_precision };
+  }
+  if (date_precision === "day" && /^\d{4}-(0[1-9]|1[0-2])-([0-2]\d|3[01])$/.test(raw)) {
+    return { date: raw, date_precision };
+  }
+  throw new Error("Enter a valid date for the selected precision.");
+}
+
 function revalidateAll(slug?: string | null) {
   revalidatePath("/");
   revalidatePath("/admin");
@@ -65,12 +85,15 @@ export async function saveProjectAction(fd: FormData): Promise<void> {
   if (link_type === "page" && !slug) slug = slugify(title) || id;
 
   const manualThumb = str(fd, "thumbnail") || null;
+  const formats = arr(fd, "formats");
+  const projectDateValue = projectDate(fd);
   const project: Project = {
     id,
-    date: str(fd, "date") || new Date().toISOString().slice(0, 10),
+    ...projectDateValue,
     title,
     disciplines: arr(fd, "disciplines"),
-    format: str(fd, "format") || null,
+    formats,
+    format: formats[0] ?? null,
     roles: arr(fd, "roles"),
     collaborators: arr(fd, "collaborators"),
     featured: fd.get("featured") === "on",
@@ -104,20 +127,29 @@ export async function deleteProjectAction(fd: FormData): Promise<void> {
   revalidateAll();
 }
 
-export async function renameFormatAction(
+export async function renameTaxonomyValueAction(
   fd: FormData
 ): Promise<{ count: number }> {
   assertWritable();
+  const facet = str(fd, "facet") as TaxonomyFacet;
   const discipline = str(fd, "discipline");
-  const fromFormat = str(fd, "from_format");
-  const toFormat = str(fd, "to_format");
+  const fromValue = str(fd, "from_value");
+  const toValue = str(fd, "to_value");
 
-  if (!discipline || !fromFormat || !toFormat) {
-    throw new Error("Discipline and both format names are required.");
+  if (!["discipline", "format", "role", "collaborator"].includes(facet)) {
+    throw new Error("A valid classification type is required.");
   }
-  if (fromFormat === toFormat) return { count: 0 };
+  if (!fromValue || !toValue || (facet === "format" && !discipline)) {
+    throw new Error("Both names are required. Formats also need a discipline.");
+  }
+  if (fromValue === toValue) return { count: 0 };
 
-  const result = await renameProjectFormat(discipline, fromFormat, toFormat);
+  const result = await renameProjectTaxonomyValue(
+    facet,
+    fromValue,
+    toValue,
+    discipline || undefined
+  );
   revalidateAll();
   for (const slug of result.slugs) revalidatePath(`/projects/${slug}`);
   return { count: result.count };
