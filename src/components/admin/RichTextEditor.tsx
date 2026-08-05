@@ -286,9 +286,9 @@ export default function RichTextEditor({
         : "p";
 
   return (
-    <div className="rounded-md border border-ink/25 bg-white/40 focus-within:border-ink/60">
+    <div className="admin-rich-editor">
       {/* Toolbar — sticks to the top while the page scrolls, like a doc. */}
-      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-1 rounded-t-md border-b border-ink/15 bg-paper px-2 py-1.5">
+      <div className="admin-rich-toolbar">
         <ToolbarButton
           title="Undo (⌘Z)"
           disabled={!editor?.can().undo()}
@@ -318,7 +318,7 @@ export default function RichTextEditor({
             else if (v === "h3") chain.setHeading({ level: 3 }).run();
             else chain.setParagraph().run();
           }}
-          className="rounded border border-ink/25 bg-white/60 px-2 py-1 text-sm text-ink outline-none"
+          className="admin-toolbar-select"
         >
           <option value="p">Body text</option>
           <option value="h2">Section heading</option>
@@ -380,7 +380,7 @@ export default function RichTextEditor({
         </ToolbarButton>
         <label
           title="Insert an image or video (or just drag files in)"
-          className="cursor-pointer rounded px-2 py-1 text-sm leading-none text-ink transition hover:bg-black/10"
+          className="admin-toolbar-media"
           onMouseDown={(e) => e.preventDefault()}
         >
           + Media
@@ -393,13 +393,13 @@ export default function RichTextEditor({
           />
         </label>
 
-        <span className="ml-auto pl-2 text-xs text-ink/60">
+        <span className="admin-toolbar-status">
           {uploading > 0 ? "Uploading…" : error ?? ""}
         </span>
       </div>
 
       {/* The document itself, styled exactly like the live project page. */}
-      <div className="cursor-text" onClick={() => editor?.chain().focus().run()}>
+      <div className="admin-rich-body" onClick={() => editor?.chain().focus().run()}>
         <EditorContent editor={editor} />
       </div>
     </div>
@@ -427,9 +427,7 @@ function ToolbarButton({
       // Don't steal focus/selection from the editor when clicking the toolbar.
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={`min-w-[1.9rem] rounded px-2 py-1 text-sm leading-none transition disabled:opacity-30 ${
-        active ? "bg-ink-strong text-paper" : "text-ink hover:bg-black/10"
-      }`}
+      className={`admin-toolbar-button${active ? " is-active" : ""}`}
     >
       {children}
     </button>
@@ -437,7 +435,7 @@ function ToolbarButton({
 }
 
 function Divider() {
-  return <span className="mx-1 h-5 w-px bg-ink/20" aria-hidden />;
+  return <span className="admin-toolbar-divider" aria-hidden />;
 }
 
 function BulletListIcon() {

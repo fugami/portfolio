@@ -16,18 +16,18 @@ import Link from "next/link";
 import type { Project, Role } from "@/lib/types";
 import { formatTimelineDate, formatRolePeriod, projectHref } from "@/lib/format";
 import { DISCIPLINES } from "@/lib/taxonomy";
+import {
+  archiveFilterPath,
+  buildFacetOptions,
+  DEFAULT_ARCHIVE_FILTERS,
+  EMPTY_ARCHIVE_FILTERS,
+  hasFacetFilter,
+  type ArchiveFilters,
+  type FacetKey,
+} from "@/lib/archiveFilters";
 import Markdown from "./Markdown";
 
 type View = "list" | "grid" | "roles";
-type FacetKey = "disc" | "fmt" | "role" | "collab";
-type Filters = {
-  disc: string | null;
-  fmt: string | null;
-  role: string | null;
-  collab: string | null;
-  featured: boolean;
-};
-const NO_FILTERS: Filters = { disc: null, fmt: null, role: null, collab: null, featured: false };
 
 /* ------------------------------- icons ---------------------------------- */
 
@@ -113,25 +113,50 @@ function isVideoUrl(src: string): boolean {
 
 /* ================================= page ================================== */
 
-export default function ArchiveIndex({ projects, roles }: { projects: Project[]; roles: Role[] }) {
+export default function ArchiveIndex({
+  projects,
+  roles,
+  initialFilters = DEFAULT_ARCHIVE_FILTERS,
+}: {
+  projects: Project[];
+  roles: Role[];
+  initialFilters?: ArchiveFilters;
+}) {
   const [view, setView] = useState<View>("list");
-  const [f, setF] = useState<Filters>(NO_FILTERS);
+  const [f, setF] = useState<ArchiveFilters>(() => ({ ...initialFilters }));
+  const facetOptions = useMemo(() => buildFacetOptions(projects), [projects]);
+
+  function commitFilters(next: ArchiveFilters) {
+    setF(next);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      archiveFilterPath(next, facetOptions)
+    );
+  }
 
   function toggle(key: FacetKey, val: string) {
-    setF((prev) => {
-      const next = { ...prev, [key]: prev[key] === val ? null : val };
-      if (key === "disc") next.fmt = null; // format is scoped to the discipline
-      return next;
-    });
+    const removing = f[key] === val;
+    const next = { ...f, [key]: removing ? null : val };
+    if (key === "disc") next.fmt = null; // format is scoped to the discipline
+
+    // The bare homepage is Featured-first. Choosing the first actual facet
+    // switches to that complete slice; Featured can then be explicitly added.
+    if (!removing && f.featured && !hasFacetFilter(f)) next.featured = false;
+
+    commitFilters(next);
     setView((v) => (v === "roles" ? "list" : v)); // filtering implies the archive
   }
   const toggleFeatured = () => {
-    setF((prev) => ({ ...prev, featured: !prev.featured }));
+    commitFilters({ ...f, featured: !f.featured });
     setView((v) => (v === "roles" ? "list" : v));
   };
-  const clearAll = () => setF(NO_FILTERS);
-  const clearOne = (key: FacetKey) =>
-    setF((prev) => ({ ...prev, [key]: null, ...(key === "disc" ? { fmt: null } : {}) }));
+  const clearAll = () => {
+    commitFilters({ ...EMPTY_ARCHIVE_FILTERS });
+  };
+  const clearOne = (key: FacetKey) => {
+    commitFilters({ ...f, [key]: null, ...(key === "disc" ? { fmt: null } : {}) });
+  };
 
   const rows = useMemo(
     () =>
@@ -164,7 +189,7 @@ export default function ArchiveIndex({ projects, roles }: { projects: Project[];
       <header className="arch-head">
         <div className="arch-brand">
           <span className="arch-brand-name">Jordan Mitchell</span>
-          <span className="arch-brand-sub">Creative Timeline</span>
+          <span className="arch-brand-sub">An Inconclusive Creative Timeline</span>
         </div>
         <nav className="arch-nav" aria-label="View">
           <button type="button" aria-pressed={view === "list"} aria-label="Index list" title="Index" onClick={() => setView("list")}><IconList /></button>
@@ -267,7 +292,7 @@ function ListView({ rows, onFilter }: { rows: Project[]; onFilter: (k: FacetKey,
         <colgroup>
           <col style={{ width: "86px" }} />
           <col style={{ width: "26%" }} />
-          <col style={{ width: "84px" }} />
+          <col style={{ width: "132px" }} />
           <col style={{ width: "15%" }} />
           <col style={{ width: "13%" }} />
           <col style={{ width: "15%" }} />
@@ -286,7 +311,7 @@ function ListView({ rows, onFilter }: { rows: Project[]; onFilter: (k: FacetKey,
         </thead>
         <tbody>
           {rows.map((p) => (
-            <tr key={p.id}>
+            <tr key={p.id} className={p.featured ? "is-featured" : undefined}>
               <td className="arch-thumb"><TitleLink p={p} className="arch-thumb-link"><Thumb p={p} /></TitleLink></td>
               <td className="arch-work">
                 <TitleLink p={p} className="arch-worklink">{p.title}</TitleLink>
@@ -320,7 +345,7 @@ function ListView({ rows, onFilter }: { rows: Project[]; onFilter: (k: FacetKey,
 
       <div className="arch-mobile-list" aria-label="Projects">
         {rows.map((p) => (
-          <article key={p.id} className="arch-mobile-row">
+          <article key={p.id} className={`arch-mobile-row${p.featured ? " is-featured" : ""}`}>
             <TitleLink p={p} className="arch-mobile-thumb"><Thumb p={p} /></TitleLink>
             <div className="arch-mobile-copy">
               <div className="arch-mobile-meta">
@@ -353,15 +378,15 @@ function GridView({ rows, onFilter }: { rows: Project[]; onFilter: (k: FacetKey,
       {rows.map((p) => {
         const href = projectHref(p);
         return (
-          <div key={p.id} className="arch-cell">
+          <div key={p.id} className={`arch-cell${p.featured ? " is-featured" : ""}`}>
             <div className="arch-cell-media"><Thumb p={p} /></div>
             <div className="arch-grad" aria-hidden />
             {href && <TitleLink p={p} className="arch-cell-link"><span className="arch-sr">{p.title}</span></TitleLink>}
             {p.disciplines[0] && (
               <button type="button" className="arch-dtag" onClick={() => onFilter("disc", p.disciplines[0])}>{p.disciplines[0]}</button>
             )}
-            {p.featured && <span className="arch-fstar" aria-hidden>✳</span>}
             <div className="arch-info">
+              {p.featured && <span className="arch-fstar" aria-hidden>✳</span>}
               <span className="arch-cn">{formatTimelineDate(p.date)}</span>
               <div className="arch-ct">{p.title}</div>
               <div className="arch-cd">
@@ -476,6 +501,7 @@ const ARCH_CSS = `
 .arch-page{
   --maroon:#4f141d; --ink:#f2e7d9; --muted:rgba(242,231,217,.62); --line:rgba(242,231,217,.24);
   --accent:#c3e435; --accent-ink:#25340a; --star:#c3e435;
+  --featured-bg:#f2e7d9; --featured-ink:#4f141d; --featured-star:#b9858d;
   --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   position:relative;min-height:100vh;background:var(--maroon);color:var(--ink);
   padding:clamp(18px,3vw,34px) clamp(16px,3.4vw,44px) 90px;
@@ -532,7 +558,7 @@ const ARCH_CSS = `
 .arch-mobile-list,.arch-mobile-roles{display:none}
 
 /* ledger — the typewriter face lives only here */
-.arch-idx{width:100%;min-width:820px;border-collapse:collapse;table-layout:fixed;font-size:12px;color:var(--ink)}
+.arch-idx{width:100%;min-width:880px;border-collapse:collapse;table-layout:fixed;font-size:12px;color:var(--ink)}
 .arch-idx td{overflow-wrap:anywhere}
 .arch-idx th,.arch-idx td{border:1px solid var(--line);vertical-align:top;padding:10px}
 .arch-idx thead th{vertical-align:bottom;font-weight:700;text-align:left}
@@ -547,7 +573,13 @@ const ARCH_CSS = `
 .arch-idx td.arch-work{width:26%;font-weight:700;letter-spacing:.02em;text-transform:uppercase;line-height:1.35}
 .arch-worklink{color:inherit;text-decoration:none;background:none;border:none;padding:0;font:inherit;text-align:left}
 .arch-worklink:hover{text-decoration:underline;text-underline-offset:3px}
-.arch-star{color:var(--star)}
+.arch-idx tbody tr.is-featured td:not(.arch-thumb){background:var(--featured-bg);color:var(--featured-ink);
+  border-color:rgba(79,20,29,.28)}
+.arch-idx tbody tr.is-featured td.arch-work{position:relative;overflow:hidden}
+.arch-idx tbody tr.is-featured .arch-worklink{position:relative;z-index:1;display:inline-block;max-width:calc(100% - 58px)}
+.arch-idx tbody tr.is-featured .arch-muted{opacity:.48}
+.arch-star{position:absolute;z-index:0;right:-10px;top:50%;transform:translateY(-46%);pointer-events:none;
+  color:var(--featured-star);font-size:106px;font-weight:400;line-height:1}
 .arch-num{white-space:nowrap;font-variant-numeric:tabular-nums}
 .arch-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin:0 6px 1px 0;vertical-align:middle}
 .arch-v{background:none;border:none;color:inherit;padding:0;font:inherit;text-align:left}
@@ -590,7 +622,11 @@ const ARCH_CSS = `
 .arch-dtag{position:absolute;top:10px;left:11px;z-index:2;font-family:var(--mono);font-size:8.5px;letter-spacing:.11em;
   text-transform:uppercase;color:#f5ece2;background:rgba(20,6,8,.55);padding:4px 8px;border-radius:3px;border:1px solid transparent}
 .arch-dtag:hover{border-color:rgba(245,236,226,.5)}
-.arch-fstar{position:absolute;top:11px;right:12px;z-index:2;color:var(--star);font-size:15px;text-shadow:0 1px 4px rgba(0,0,0,.6)}
+.arch-cell.is-featured .arch-info{background:var(--featured-bg);color:var(--featured-ink);overflow:hidden}
+.arch-cell.is-featured .arch-info > :not(.arch-fstar){position:relative;z-index:1}
+.arch-cell.is-featured .arch-cn,.arch-cell.is-featured .arch-ct,.arch-cell.is-featured .arch-cd{color:var(--featured-ink)}
+.arch-fstar{position:absolute;z-index:0;right:-13px;top:50%;transform:translateY(-44%);pointer-events:none;
+  color:var(--featured-star);font-size:112px;font-weight:400;line-height:1;text-shadow:none}
 @media (max-width:720px){
   .arch-page{padding:18px 14px 64px}
   .arch-head{align-items:center;margin-bottom:20px}
@@ -612,12 +648,18 @@ const ARCH_CSS = `
   .arch-mobile-thumb{display:block;position:relative;min-height:112px;overflow:hidden;border-right:1px solid var(--line)}
   .arch-mobile-thumb .arch-thumb-img,.arch-mobile-thumb .arch-ph{position:absolute;inset:0}
   .arch-mobile-copy{position:relative;min-width:0;padding:11px 12px 12px}
+  .arch-mobile-row.is-featured .arch-mobile-copy{background:var(--featured-bg);color:var(--featured-ink);overflow:hidden}
+  .arch-mobile-row.is-featured .arch-mobile-meta,.arch-mobile-row.is-featured .arch-mobile-title,
+  .arch-mobile-row.is-featured .arch-mobile-detail{position:relative;z-index:1}
+  .arch-mobile-row.is-featured .arch-mobile-meta,.arch-mobile-row.is-featured .arch-mobile-detail{color:rgba(79,20,29,.64)}
+  .arch-mobile-row.is-featured .arch-mobile-title{color:var(--featured-ink)}
   .arch-mobile-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;color:var(--muted);
     font-size:8.5px;letter-spacing:.11em;text-transform:uppercase;font-variant-numeric:tabular-nums}
   .arch-mobile-meta button,.arch-mobile-detail button{background:none;border:0;color:inherit;padding:0;font:inherit;text-align:left}
   .arch-mobile-title{display:inline;color:var(--ink);font-size:13px;font-weight:700;line-height:1.3;letter-spacing:.035em;
     text-decoration:none;text-transform:uppercase}
-  .arch-mobile-star{margin-left:5px;color:var(--star);font-size:12px}
+  .arch-mobile-star{position:absolute;z-index:0;right:-15px;top:50%;transform:translateY(-46%);pointer-events:none;
+    color:var(--featured-star);font-size:146px;font-weight:400;line-height:1}
   .arch-mobile-detail{margin-top:12px;color:var(--muted);font-size:8.5px;line-height:1.5;letter-spacing:.065em;text-transform:uppercase}
   .arch-mobile-role{border-bottom:1px solid var(--line)}
   .arch-mobile-rolehead{display:grid;width:100%;grid-template-columns:58px minmax(0,1fr) auto;gap:5px 10px;align-items:start;
@@ -634,7 +676,7 @@ const ARCH_CSS = `
   .arch-ct{font-size:10.5px}
   .arch-cd{display:none}
   .arch-dtag{top:7px;left:7px;max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:7px;padding:3px 5px}
-  .arch-fstar{top:7px;right:7px;font-size:12px}
+  .arch-fstar{right:-10px;font-size:92px}
 }
 @media (max-width:360px){
   .arch-mobile-row{grid-template-columns:82px minmax(0,1fr)}

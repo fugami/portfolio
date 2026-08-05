@@ -7,6 +7,7 @@ import { resolveThumbnail } from "./thumbnail";
 import {
   upsertProject,
   deleteProject,
+  renameProjectFormat,
   upsertRole,
   deleteRole,
   isReadOnlyDeployment,
@@ -101,6 +102,25 @@ export async function deleteProjectAction(fd: FormData): Promise<void> {
   const id = str(fd, "id");
   if (id) await deleteProject(id);
   revalidateAll();
+}
+
+export async function renameFormatAction(
+  fd: FormData
+): Promise<{ count: number }> {
+  assertWritable();
+  const discipline = str(fd, "discipline");
+  const fromFormat = str(fd, "from_format");
+  const toFormat = str(fd, "to_format");
+
+  if (!discipline || !fromFormat || !toFormat) {
+    throw new Error("Discipline and both format names are required.");
+  }
+  if (fromFormat === toFormat) return { count: 0 };
+
+  const result = await renameProjectFormat(discipline, fromFormat, toFormat);
+  revalidateAll();
+  for (const slug of result.slugs) revalidatePath(`/projects/${slug}`);
+  return { count: result.count };
 }
 
 export async function saveRoleAction(fd: FormData): Promise<void> {

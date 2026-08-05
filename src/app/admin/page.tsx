@@ -15,38 +15,40 @@ export default async function AdminPage() {
   const readOnly = isReadOnlyDeployment();
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-5xl px-6 py-10 font-garamond">
-      <div className="mb-8 flex items-end justify-between gap-4">
-        <div>
-          <h1 className="font-hand text-5xl text-ink-strong">Admin</h1>
-          <p className="mt-1 text-base text-ink/70">
-            Edit projects and roles.{" "}
-            <Link href="/" className="underline underline-offset-2">
-              View site →
+    <main className="admin-page">
+      <div className="admin-shell">
+        <header className="admin-masthead">
+          <div>
+            <Link href="/" className="admin-brand" aria-label="View portfolio">
+              <span>Jordan Mitchell</span>
+              <small>An Inconclusive Creative Timeline</small>
             </Link>
-          </p>
-        </div>
-        <span
-          className={`rounded-full border px-3 py-1 text-xs ${
-            supabase
-              ? "border-green-700/40 bg-green-700/10 text-green-900"
-              : "border-ink/30 bg-black/5 text-ink/70"
-          }`}
-        >
-          {supabase ? "Supabase connected" : "Local store (data/store.json)"}
-        </span>
+            <div className="admin-heading">
+              <p>Archive control</p>
+              <h1>Admin</h1>
+            </div>
+          </div>
+          <div className="admin-masthead-actions">
+            <Link href="/" className="admin-site-link">
+              View site ↗
+            </Link>
+            <span
+              className={`admin-status${supabase ? " is-connected" : ""}`}
+            >
+              {supabase ? "Supabase connected" : "Local store"}
+            </span>
+          </div>
+        </header>
+
+        {readOnly && (
+          <div className="admin-notice">
+            <strong>Read-only deployment.</strong> Connect Supabase to edit online; until then,
+            make changes locally and publish the content snapshot from the repository.
+          </div>
+        )}
+
+        <AdminDashboard projects={projects} roles={roles} readOnly={readOnly} />
       </div>
-
-      {readOnly && (
-        <div className="mb-6 rounded-md border border-amber-800/30 bg-amber-700/10 px-4 py-3 text-base text-amber-950">
-          This deployment is <strong>read-only</strong> — it serves the content
-          snapshot committed to the repo. To edit online, connect Supabase (env
-          vars from <code>.env.local.example</code>). Until then: edit locally,
-          run <code>npm run publish-content</code>, and push.
-        </div>
-      )}
-
-      <AdminDashboard projects={projects} roles={roles} readOnly={readOnly} />
     </main>
   );
 }

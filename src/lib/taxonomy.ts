@@ -1,7 +1,6 @@
-// Controlled-but-growable vocabularies for the archive, plus the helpers that map
-// the legacy freeform `type`/`role`/`client` fields onto the v2 arrays. Shared by
-// the migration script, the admin editor, and the public UI so everything agrees
-// on canonical spellings.
+// Controlled-but-growable discipline/role vocabularies, plus helpers that map
+// legacy freeform fields onto the v2 model. Formats are intentionally derived
+// from project records so the admin can add and rename them without code edits.
 
 import type { Project } from "./types";
 
@@ -15,23 +14,6 @@ export const DISCIPLINES = [
   "Web",
   "Art",
   "Music",
-] as const;
-
-/** Optional medium sub-tag under the primary discipline. Growable. */
-export const FORMATS = [
-  "Documentary",
-  "Launch",
-  "Commercial",
-  "Music Video",
-  "Short Film",
-  "Film",
-  "Essay",
-  "Editorial",
-  "Collection",
-  "Product",
-  "Shoe",
-  "Tattoo",
-  "Website",
 ] as const;
 
 /** Jordan's credits. `roles[0]` is the lead. Growable. */
