@@ -11,7 +11,7 @@
 // Type: the site's Garamond carries all chrome (nav, filters, titles); the
 // typewriter face is reserved for ledger data, which is the Index homage.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { Project, Role } from "@/lib/types";
 import { formatTimelineDate, formatRolePeriod, projectHref } from "@/lib/format";
@@ -28,13 +28,6 @@ type Filters = {
   featured: boolean;
 };
 const NO_FILTERS: Filters = { disc: null, fmt: null, role: null, collab: null, featured: false };
-
-// pattern mode + hue nudge — placeholders stay maroon-tonal but read distinctly
-const DISC_META: Record<string, { mode: number; hue: number; desat?: number }> = {
-  "Film & Video": { mode: 0, hue: 0 }, Fashion: { mode: 1, hue: -12 }, Design: { mode: 3, hue: 24 },
-  Photography: { mode: 2, hue: 10, desat: 14 }, Writing: { mode: 4, hue: -20 }, Web: { mode: 3, hue: 14 },
-  Art: { mode: 2, hue: 30 }, Music: { mode: 1, hue: 8 },
-};
 
 /* ------------------------------- icons ---------------------------------- */
 
@@ -62,34 +55,17 @@ function IconPerson() {
   );
 }
 
-/* ---- procedural placeholder (used until a thumbnail is captured) --------- */
+/* ---- quiet fallback for essays/pages without visual media ---------------- */
 
-function Placeholder({ discipline }: { discipline: string }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const cv = ref.current;
-    if (!cv) return;
-    const w = cv.clientWidth || 200, h = cv.clientHeight || 200, dpr = window.devicePixelRatio || 1;
-    cv.width = w * dpr; cv.height = h * dpr;
-    const x = cv.getContext("2d");
-    if (!x) return;
-    x.scale(dpr, dpr);
-    const meta = DISC_META[discipline] || { mode: 0, hue: 0 };
-    const hue = 353 + meta.hue, sat = 42 - (meta.desat || 0), L = 29;
-    let s = discipline.length * 13 + meta.mode * 7 + hue + 40;
-    const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
-    x.fillStyle = `hsl(${hue},${sat}%,${L}%)`;
-    x.fillRect(0, 0, w, h);
-    x.globalAlpha = 0.55;
-    const m = meta.mode;
-    if (m === 0) for (let i = 0; i < 24; i++) { x.strokeStyle = `hsl(${hue},${sat}%,${L - 14 + rnd() * 32}%)`; x.lineWidth = 1 + rnd() * 3; const y = rnd() * h; x.beginPath(); x.moveTo(0, y); x.lineTo(w, y + (rnd() * 22 - 11)); x.stroke(); }
-    else if (m === 1) for (let j = 0; j < 7; j++) { x.fillStyle = `hsl(${hue + (rnd() * 10 - 5)},${sat}%,${L - 10 + rnd() * 34}%)`; const sz = 22 + rnd() * 66; x.fillRect(rnd() * w - 8, rnd() * h - 8, sz, sz); }
-    else if (m === 2) for (let k = 0; k < 5; k++) { x.fillStyle = `hsl(${hue},${sat}%,${L - 8 + rnd() * 30}%)`; x.beginPath(); x.arc(rnd() * w, rnd() * h, 12 + rnd() * 52, 0, 7); x.fill(); }
-    else if (m === 3) { x.lineWidth = 1.5; for (let v = 0; v < 10; v++) { x.strokeStyle = `hsl(${hue},${sat}%,${L - 12 + rnd() * 36}%)`; const xx = rnd() * w; x.beginPath(); x.moveTo(xx, 0); x.lineTo(xx, h); x.stroke(); } }
-    else for (let r = 0; r < 9; r++) { x.strokeStyle = `hsl(${hue},${sat}%,${L - 10 + rnd() * 30}%)`; x.lineWidth = 2 + rnd() * 2; const yy = 8 + (r * (h - 16)) / 9; x.beginPath(); x.moveTo(6, yy); x.lineTo(6 + (0.4 + rnd() * 0.55) * w, yy); x.stroke(); }
-    x.globalAlpha = 1;
-  }, [discipline]);
-  return <canvas ref={ref} className="arch-ph" aria-hidden />;
+function projectInitials(title: string): string {
+  const words = title.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "JM";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
+}
+
+function Placeholder({ title }: { title: string }) {
+  return <div className="arch-ph" aria-hidden><span>{projectInitials(title)}</span></div>;
 }
 
 function Thumb({ p }: { p: Project }) {
@@ -124,7 +100,7 @@ function Thumb({ p }: { p: Project }) {
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={src} alt="" className="arch-thumb-img" loading="lazy" onError={() => setFailed(true)} />;
   }
-  return <Placeholder discipline={p.disciplines[0] || "Film & Video"} />;
+  return <Placeholder title={p.title} />;
 }
 
 function isVideoUrl(src: string): boolean {
@@ -283,8 +259,9 @@ function FacetBtn({ k, v, secondary, onFilter }: { k: FacetKey; v: string; secon
 
 function ListView({ rows, onFilter }: { rows: Project[]; onFilter: (k: FacetKey, v: string) => void }) {
   return (
-    <div className="arch-scroll">
-      <table className="arch-idx">
+    <>
+      <div className="arch-scroll arch-list-desktop">
+        <table className="arch-idx">
         {/* Explicit columns + table-layout:fixed — widths must not re-measure
             against whatever rows a filter happens to leave behind. */}
         <colgroup>
@@ -338,8 +315,33 @@ function ListView({ rows, onFilter }: { rows: Project[]; onFilter: (k: FacetKey,
             </tr>
           ))}
         </tbody>
-      </table>
-    </div>
+        </table>
+      </div>
+
+      <div className="arch-mobile-list" aria-label="Projects">
+        {rows.map((p) => (
+          <article key={p.id} className="arch-mobile-row">
+            <TitleLink p={p} className="arch-mobile-thumb"><Thumb p={p} /></TitleLink>
+            <div className="arch-mobile-copy">
+              <div className="arch-mobile-meta">
+                <span>{formatTimelineDate(p.date)}</span>
+                {p.disciplines[0] && (
+                  <button type="button" onClick={() => onFilter("disc", p.disciplines[0])}>{p.disciplines[0]}</button>
+                )}
+              </div>
+              <TitleLink p={p} className="arch-mobile-title">{p.title}</TitleLink>
+              {p.featured && <span className="arch-mobile-star" aria-label="Featured">✳</span>}
+              <div className="arch-mobile-detail">
+                {p.roles[0] && <button type="button" onClick={() => onFilter("role", p.roles[0])}>{p.roles[0]}</button>}
+                {p.roles[0] && p.collaborators[0] && <span> / </span>}
+                {p.collaborators[0] && <button type="button" onClick={() => onFilter("collab", p.collaborators[0])}>{p.collaborators[0]}</button>}
+                {p.format && <span> · {p.format}</span>}
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -383,8 +385,9 @@ function RolesView({ roles }: { roles: Role[] }) {
   if (roles.length === 0) return <div className="arch-empty">No roles yet.</div>;
 
   return (
-    <div className="arch-scroll">
-      <table className="arch-idx arch-roles">
+    <>
+      <div className="arch-scroll arch-roles-desktop">
+        <table className="arch-idx arch-roles">
         <colgroup>
           <col style={{ width: "46px" }} />
           <col style={{ width: "34%" }} />
@@ -438,8 +441,32 @@ function RolesView({ roles }: { roles: Role[] }) {
             );
           })}
         </tbody>
-      </table>
-    </div>
+        </table>
+      </div>
+
+      <div className="arch-mobile-roles" aria-label="Roles">
+        {roles.map((r) => {
+          const open = openId === r.id;
+          const hasDetails = Boolean(r.details && r.details.trim());
+          return (
+            <article key={r.id} className={`arch-mobile-role${open ? " is-open" : ""}`}>
+              <button
+                type="button"
+                className="arch-mobile-rolehead"
+                aria-expanded={hasDetails ? open : undefined}
+                onClick={() => hasDetails && setOpenId(open ? null : r.id)}
+              >
+                <span className="arch-mobile-roleyears">{formatRolePeriod(r)}</span>
+                <strong>{r.org}</strong>
+                <span>{r.role || "—"}</span>
+                {hasDetails && <b aria-hidden>{open ? "−" : "+"}</b>}
+              </button>
+              {open && r.details && <div className="arch-mobile-roledetails"><Markdown>{r.details}</Markdown></div>}
+            </article>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
@@ -498,8 +525,11 @@ const ARCH_CSS = `
 .arch-stage{margin-top:4px}
 .arch-empty{padding:52px 4px;color:var(--muted);font-size:12px;letter-spacing:.12em;text-transform:uppercase}
 .arch-scroll{overflow-x:auto}
-.arch-ph{display:block;width:100%;height:100%}
+.arch-ph{display:flex;width:100%;height:100%;align-items:center;justify-content:center;background:var(--maroon);color:var(--ink)}
+.arch-ph span{font-family:var(--font-hand),"Bradley Hand","Segoe Script",cursive;font-size:clamp(27px,4.2vw,56px);
+  font-weight:400;letter-spacing:.03em;line-height:1;transform:rotate(-3deg);opacity:.92}
 .arch-thumb-img{display:block;width:100%;height:100%;object-fit:cover}
+.arch-mobile-list,.arch-mobile-roles{display:none}
 
 /* ledger — the typewriter face lives only here */
 .arch-idx{width:100%;min-width:820px;border-collapse:collapse;table-layout:fixed;font-size:12px;color:var(--ink)}
@@ -544,8 +574,8 @@ const ARCH_CSS = `
   border:1px solid var(--line)}
 .arch-cell{background:var(--maroon);position:relative;aspect-ratio:4/5;overflow:hidden}
 .arch-cell-media{position:absolute;inset:0}
-.arch-cell-media canvas,.arch-cell-media img{transition:transform .5s ease}
-.arch-cell:hover .arch-cell-media canvas,.arch-cell:hover .arch-cell-media img{transform:scale(1.05)}
+.arch-cell-media canvas,.arch-cell-media img,.arch-cell-media video{transition:transform .5s ease}
+.arch-cell:hover .arch-cell-media canvas,.arch-cell:hover .arch-cell-media img,.arch-cell:hover .arch-cell-media video{transform:scale(1.05)}
 .arch-grad{position:absolute;inset:0;background:linear-gradient(to top,rgba(20,6,8,.92) 0%,rgba(20,6,8,.3) 42%,transparent 66%)}
 .arch-cell-link{position:absolute;inset:0;z-index:1}
 .arch-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
@@ -561,5 +591,55 @@ const ARCH_CSS = `
   text-transform:uppercase;color:#f5ece2;background:rgba(20,6,8,.55);padding:4px 8px;border-radius:3px;border:1px solid transparent}
 .arch-dtag:hover{border-color:rgba(245,236,226,.5)}
 .arch-fstar{position:absolute;top:11px;right:12px;z-index:2;color:var(--star);font-size:15px;text-shadow:0 1px 4px rgba(0,0,0,.6)}
+@media (max-width:720px){
+  .arch-page{padding:18px 14px 64px}
+  .arch-head{align-items:center;margin-bottom:20px}
+  .arch-brand-name{font-size:12px;letter-spacing:.16em}
+  .arch-brand-sub{font-size:9px;letter-spacing:.17em}
+  .arch-nav button{width:38px;height:32px}
+  .arch-bar{padding-top:13px;margin-bottom:16px}
+  .arch-filters,.arch-subfilters,.arch-featrow,.arch-active{gap:6px;min-height:0}
+  .arch-subfilters,.arch-featrow{margin-top:10px}
+  .arch-lbl{width:100%;margin:0 0 2px;font-size:9px}
+  .arch-lbl.is-idle{display:none}
+  .arch-chip{font-size:9.5px;padding:5px 9px}
+  .arch-schip{font-size:9px;padding:4px 8px}
+  .arch-cnt{width:auto;margin-right:5px;font-size:9px}
+  .arch-apill,.arch-clear{font-size:9px}
+  .arch-list-desktop,.arch-roles-desktop{display:none}
+  .arch-mobile-list,.arch-mobile-roles{display:block;border-top:1px solid var(--line)}
+  .arch-mobile-row{display:grid;grid-template-columns:94px minmax(0,1fr);min-height:112px;border-bottom:1px solid var(--line)}
+  .arch-mobile-thumb{display:block;position:relative;min-height:112px;overflow:hidden;border-right:1px solid var(--line)}
+  .arch-mobile-thumb .arch-thumb-img,.arch-mobile-thumb .arch-ph{position:absolute;inset:0}
+  .arch-mobile-copy{position:relative;min-width:0;padding:11px 12px 12px}
+  .arch-mobile-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;color:var(--muted);
+    font-size:8.5px;letter-spacing:.11em;text-transform:uppercase;font-variant-numeric:tabular-nums}
+  .arch-mobile-meta button,.arch-mobile-detail button{background:none;border:0;color:inherit;padding:0;font:inherit;text-align:left}
+  .arch-mobile-title{display:inline;color:var(--ink);font-size:13px;font-weight:700;line-height:1.3;letter-spacing:.035em;
+    text-decoration:none;text-transform:uppercase}
+  .arch-mobile-star{margin-left:5px;color:var(--star);font-size:12px}
+  .arch-mobile-detail{margin-top:12px;color:var(--muted);font-size:8.5px;line-height:1.5;letter-spacing:.065em;text-transform:uppercase}
+  .arch-mobile-role{border-bottom:1px solid var(--line)}
+  .arch-mobile-rolehead{display:grid;width:100%;grid-template-columns:58px minmax(0,1fr) auto;gap:5px 10px;align-items:start;
+    padding:14px 3px;background:none;border:0;color:var(--ink);font-size:10px;line-height:1.35;text-align:left}
+  .arch-mobile-rolehead strong{font-size:12px;letter-spacing:.03em;text-transform:uppercase}
+  .arch-mobile-rolehead > span:nth-of-type(2){grid-column:2 / 4;color:var(--muted)}
+  .arch-mobile-rolehead b{grid-column:3;grid-row:1;font-size:15px;font-weight:400;color:var(--muted)}
+  .arch-mobile-roleyears{font-variant-numeric:tabular-nums;color:var(--muted)}
+  .arch-mobile-roledetails{padding:0 12px 16px 71px;color:var(--ink);font-size:10.5px;line-height:1.7}
+  .arch-mobile-roledetails ul{list-style:disc;padding-left:1.1rem}
+  .arch-sheet{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .arch-cell{aspect-ratio:3/4}
+  .arch-info{padding:10px}
+  .arch-ct{font-size:10.5px}
+  .arch-cd{display:none}
+  .arch-dtag{top:7px;left:7px;max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:7px;padding:3px 5px}
+  .arch-fstar{top:7px;right:7px;font-size:12px}
+}
+@media (max-width:360px){
+  .arch-mobile-row{grid-template-columns:82px minmax(0,1fr)}
+  .arch-mobile-thumb{min-height:106px}
+  .arch-mobile-copy{padding-left:10px;padding-right:8px}
+}
 @media (prefers-reduced-motion:reduce){.arch-page *{transition:none!important}}
 `;

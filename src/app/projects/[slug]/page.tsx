@@ -1,9 +1,10 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import SiteHeader from "@/components/SiteHeader";
+import Link from "next/link";
 import RichContent from "@/components/RichContent";
 import BackToTop from "@/components/BackToTop";
 import { getProjectBySlug } from "@/lib/data";
+import { formatTimelineDate } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -30,15 +31,27 @@ export default async function ProjectPage({
 
   if (!project || !project.published) notFound();
 
-  return (
-    <main className="min-h-screen">
-      <SiteHeader variant="monogram" />
+  const credits = [...project.roles, ...project.collaborators];
 
-      <article className="mx-auto w-full max-w-2xl px-6 pb-28 pt-6">
-        <header className="mb-10 text-center">
-          <h1 className="font-hand text-5xl text-ink-strong sm:text-6xl">
-            {project.title}
-          </h1>
+  return (
+    <main className="project-page">
+      <header className="project-nav">
+        <Link href="/" className="project-brand" aria-label="Back to creative timeline">
+          <span>Jordan Mitchell</span>
+          <small>Creative Timeline</small>
+        </Link>
+        <Link href="/" className="project-index-link">← Index</Link>
+      </header>
+
+      <article className="project-article">
+        <header className="project-titleblock">
+          <p className="project-kicker">
+            <span>{formatTimelineDate(project.date)}</span>
+            {project.disciplines[0] && <span>{project.disciplines[0]}</span>}
+            {project.format && <span>{project.format}</span>}
+          </p>
+          <h1>{project.title}</h1>
+          {credits.length > 0 && <p className="project-credits">{credits.join(" / ")}</p>}
         </header>
 
         {project.cover_image && (
@@ -46,12 +59,12 @@ export default async function ProjectPage({
           <img
             src={project.cover_image}
             alt={project.title}
-            className="mx-auto mb-14 w-full max-w-xl rounded-sm shadow-[0_18px_40px_-18px_rgba(40,20,15,0.55)]"
+            className="project-cover"
           />
         )}
 
         {project.content && (
-          <div className="prose-garamond">
+          <div className="project-body prose-garamond">
             <RichContent content={project.content} />
           </div>
         )}

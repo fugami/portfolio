@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useCallback, useRef, useState, useTransition } from "react";
 import type { Project } from "@/lib/types";
 import { saveProjectAction } from "@/lib/actions";
 import { DISCIPLINES, FORMATS, ROLES } from "@/lib/taxonomy";
@@ -135,6 +135,9 @@ export default function ProjectEditor({
   const [uploading, setUploading] = useState(false);
   const [bodyUploading, setBodyUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const acceptThumbnailCandidate = useCallback((url: string) => {
+    setThumbnail((current) => current || url);
+  }, []);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -334,6 +337,7 @@ export default function ProjectEditor({
                   initialContent={content}
                   onChange={setContent}
                   onUploadingChange={(n) => setBodyUploading(n > 0)}
+                  onThumbnailCandidate={acceptThumbnailCandidate}
                 />
                 <p className="mt-1.5 text-sm text-ink/50">
                   Write like a doc: ⌘B bold, ⌘I italics, ⌘U underline. Type “- ” for a bullet,
