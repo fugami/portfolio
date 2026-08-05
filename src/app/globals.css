@@ -67,13 +67,17 @@ body::after {
    wash (it greys the ground), keep a whisper of grain, and carry the maroon into
    the overscroll area. */
 html:has(.arch-page),
-body:has(.arch-page) {
+body:has(.arch-page),
+html:has(.project-page),
+body:has(.project-page) {
   background-color: #4f141d;
 }
-body:has(.arch-page)::after {
+body:has(.arch-page)::after,
+body:has(.project-page)::after {
   display: none;
 }
-body:has(.arch-page)::before {
+body:has(.arch-page)::before,
+body:has(.project-page)::before {
   mix-blend-mode: overlay;
   opacity: 0.035;
 }
@@ -211,6 +215,196 @@ body:has(.arch-page)::before {
   width: 100%;
   height: 100%;
   border: 0;
+}
+
+/* ---- Branded project pages --------------------------------------------- */
+.project-page {
+  --project-maroon: #4f141d;
+  --project-cream: #f2e7d9;
+  --project-muted: rgba(242, 231, 217, 0.62);
+  --project-line: rgba(242, 231, 217, 0.24);
+  min-height: 100vh;
+  background: var(--project-maroon);
+  color: var(--project-cream);
+  padding-bottom: 7rem;
+}
+.project-nav {
+  display: flex;
+  width: 100%;
+  max-width: 82rem;
+  margin: 0 auto;
+  padding: clamp(1.2rem, 3vw, 2.2rem) clamp(1rem, 4vw, 3rem);
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--project-line);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  text-transform: uppercase;
+}
+.project-brand {
+  color: inherit;
+  text-decoration: none;
+  line-height: 1.45;
+}
+.project-brand span {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+}
+.project-brand small {
+  display: block;
+  color: var(--project-muted);
+  font-size: 0.58rem;
+  letter-spacing: 0.2em;
+}
+.project-index-link {
+  color: var(--project-muted);
+  font-size: 0.66rem;
+  letter-spacing: 0.14em;
+  text-decoration: none;
+}
+.project-index-link:hover {
+  color: var(--project-cream);
+}
+.project-article {
+  width: min(100%, 52rem);
+  margin: 0 auto;
+  padding: clamp(2.6rem, 7vw, 5.8rem) clamp(1.25rem, 5vw, 3rem) 2rem;
+}
+.project-titleblock {
+  margin: 0 auto clamp(2.8rem, 7vw, 5rem);
+  text-align: center;
+}
+.project-kicker {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem 1rem;
+  margin: 0 0 1.25rem;
+  color: var(--project-muted);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.project-kicker span + span::before {
+  content: "·";
+  margin-right: 1rem;
+}
+.project-titleblock h1 {
+  max-width: 48rem;
+  margin: 0 auto;
+  color: var(--project-cream);
+  font-family: var(--font-hand);
+  font-size: clamp(3.4rem, 9vw, 7.25rem);
+  font-weight: 500;
+  line-height: 0.92;
+  text-wrap: balance;
+}
+.project-credits {
+  margin: 1.6rem auto 0;
+  color: var(--project-muted);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  line-height: 1.6;
+  text-transform: uppercase;
+}
+.project-cover {
+  display: block;
+  width: 100%;
+  margin: 0 auto clamp(3rem, 7vw, 5.2rem);
+  border: 1px solid var(--project-line);
+  object-fit: cover;
+}
+.project-page .project-body {
+  color: var(--project-cream);
+  font-size: clamp(1.12rem, 2.4vw, 1.3rem);
+}
+.project-page .project-body h2,
+.project-page .project-body h3 {
+  color: var(--project-cream);
+}
+.project-page .project-body a {
+  color: inherit;
+}
+.project-page .project-body hr,
+.project-page .project-body blockquote {
+  border-color: var(--project-line);
+}
+.project-page .project-body img,
+.project-page .project-body video,
+.project-page .project-body div[data-youtube-video] {
+  width: 100%;
+  border: 1px solid var(--project-line);
+}
+.project-page .project-body video {
+  max-height: 78vh;
+  background: rgba(0, 0, 0, 0.16);
+}
+.project-page .project-body .collage {
+  gap: 0.65rem;
+}
+.project-page .project-body .collage img {
+  width: auto;
+  border: 1px solid var(--project-line);
+}
+@media (max-width: 640px) {
+  .project-page {
+    padding-bottom: 4rem;
+  }
+  .project-nav {
+    align-items: center;
+    padding: 1rem;
+  }
+  .project-brand span {
+    font-size: 0.68rem;
+    letter-spacing: 0.15em;
+  }
+  .project-brand small {
+    font-size: 0.52rem;
+    letter-spacing: 0.16em;
+  }
+  .project-index-link {
+    font-size: 0.58rem;
+  }
+  .project-article {
+    padding: 2.5rem 1rem 1rem;
+  }
+  .project-titleblock {
+    margin-bottom: 2.6rem;
+  }
+  .project-kicker {
+    gap: 0.35rem 0.6rem;
+    font-size: 0.53rem;
+    letter-spacing: 0.1em;
+  }
+  .project-kicker span + span::before {
+    margin-right: 0.6rem;
+  }
+  .project-titleblock h1 {
+    font-size: clamp(3.1rem, 17vw, 5.3rem);
+  }
+  .project-credits {
+    font-size: 0.55rem;
+  }
+  .project-page .project-body {
+    font-size: 1.08rem;
+    line-height: 1.65;
+  }
+  .project-page .project-body h2 {
+    font-size: 1.35rem;
+  }
+  .project-page .project-body .collage {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .project-page .project-body .collage img {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1;
+  }
 }
 
 /* ---- Rich text editor (admin) -------------------------------------------- */
