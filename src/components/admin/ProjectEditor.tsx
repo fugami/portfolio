@@ -8,6 +8,22 @@ import RichTextEditor from "./RichTextEditor";
 import { uploadFile } from "./upload";
 import { inputClass, labelClass, btnPrimary, btnGhost } from "./ui";
 
+function isVideoUrl(src: string): boolean {
+  try {
+    return /\.(?:mp4|mov|m4v|webm|ogv)$/i.test(new URL(src, "https://local.invalid").pathname);
+  } catch {
+    return /\.(?:mp4|mov|m4v|webm|ogv)(?:[?#]|$)/i.test(src);
+  }
+}
+
+function ThumbnailPreview({ src }: { src: string }) {
+  if (isVideoUrl(src)) {
+    return <video src={src} muted playsInline preload="metadata" className="mt-2 max-h-40 rounded border border-ink/15" />;
+  }
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt="" className="mt-2 max-h-40 rounded border border-ink/15" />;
+}
+
 /**
  * Multi-value tag input. Order matters: the FIRST value is the primary (drives
  * display); click a non-primary chip to promote it. Emits nothing itself — the
@@ -277,16 +293,15 @@ export default function ProjectEditor({
                 value={thumbnail}
                 onChange={(e) => setThumbnail(e.target.value)}
                 className={inputClass + " flex-1"}
-                placeholder="Leave blank to auto-capture from the link on save"
+                placeholder="Leave blank to use page media or capture the external link"
               />
             </div>
             <label className="mt-2 flex items-center gap-2 text-sm text-ink/70">
               <input type="checkbox" name="recapture" />
-              Re-capture screenshot on save (ignored if a URL is set above)
+              Re-capture thumbnail on save (ignored if a URL is set above)
             </label>
             {thumbnail && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={thumbnail} alt="" className="mt-2 max-h-40 rounded border border-ink/15" />
+              <ThumbnailPreview src={thumbnail} />
             )}
           </div>
 

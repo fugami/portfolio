@@ -1,19 +1,18 @@
-// Auto-thumbnail pipeline. Given a project's asset URL, find the best available
-// picture and persist it to our own media storage, so the index always has a
-// real image with no manual upload step.
+// Auto-thumbnail pipeline. Given a project's content or asset URL, find the
+// best available picture and persist it to our own media storage, so the index
+// always has useful media with no manual upload step.
 //
 // A plain screenshot is NOT good enough: X/Twitter renders an "open in the app"
 // interstitial (and an age gate on some posts) to headless browsers, so the shot
 // comes back as a login wall rather than the video. Instead we cascade:
 //
-//   1. Provider thumbnail  — YouTube (i.ytimg.com) and Vimeo (oEmbed) expose the
-//                            real poster frame directly, no API key required.
-//   2. OG image            — X exposes the true video poster as og:image
-//                            (pbs.twimg.com/amplify_video_thumb/...). Generic
-//                            provider placeholders are rejected, see JUNK_IMAGE.
-//   3. Screenshot          — last resort, and the right answer for ordinary web
-//                            pages (personal sites, project pages) that have no
-//                            OG image at all.
+//   1. Project-page media  — first uploaded image, otherwise first uploaded
+//                            video. Videos are rendered at a deterministic frame
+//                            by the index UI.
+//   2. Provider thumbnail  — YouTube, Vimeo, Instagram and X all expose a poster
+//                            frame without requiring credentials.
+//   3. OG image            — first read the page directly, then ask Microlink.
+//   4. Screenshot          — last resort for ordinary pages with no preview.
 //
 // Env:
 //   MICROLINK_API_KEY          optional; raises rate limits (sent as x-api-key)
@@ -27,6 +26,9 @@ import { storeMedia } from "./media";
 import type { Project } from "./types";
 
 const TIMEOUT_MS = 25_000;
+const BROWSER_HEADERS = {
+  "user-agent": "Mozilla/5.0 (compatible; JordanMitchellPortfolio/1.0)",
+};
 
 /** Provider "no image available" defaults — worse than our own placeholder. */
 const JUNK_IMAGE = [
@@ -47,6 +49,43 @@ async function fetchTimeout(url: string, init?: RequestInit, ms = TIMEOUT_MS) {
 }
 
 const isJunk = (url: string) => JUNK_IMAGE.some((j) => url.includes(j));
+
+function decodeHtml(value: string): string {
+  return value
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+}
+
+/** URLs inside an HTML/Markdown project body, in authoring order. */
+function tagSources(content: string, tag: string): string[] {
+  const out: string[] = [];
+  const tags = content.match(new RegExp(`<${tag}\\b[^>]*>`, "gi")) ?? [];
+  for (const html of tags) {
+    const src = html.match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1];
+    if (src) out.push(decodeHtml(src));
+  }
+  return out;
+}
+
+export type EmbeddedThumbnail = { url: string; kind: "image" | "video" };
+
+/** Prefer a still image in the page; use an uploaded video only when needed. */
+export function embeddedThumbnail(content?: string | null): EmbeddedThumbnail | null {
+  if (!content) return null;
+
+  const htmlImages = tagSources(content, "img");
+  const markdownImages = [...content.matchAll(/!\[[^\]]*\]\((?:<)?([^\s)>]+)(?:>)?(?:\s+["'][^"']*["'])?\)/g)]
+    .map((match) => decodeHtml(match[1]));
+  const image = htmlImages[0] ?? markdownImages[0];
+  if (image && !image.startsWith("blob:")) return { url: image, kind: "image" };
+
+  const video = [...tagSources(content, "video"), ...tagSources(content, "source")]
+    .find((url) => !url.startsWith("blob:"));
+  return video ? { url: video, kind: "video" } : null;
+}
 
 /** HEAD the URL to confirm it's a real, reachable image. */
 async function isLiveImage(url: string): Promise<boolean> {
@@ -70,6 +109,27 @@ function youTubeId(url: string): string | null {
   return m ? m[1] : null;
 }
 
+function xStatus(url: string): { screenName: string; id: string } | null {
+  try {
+    const u = new URL(url);
+    if (!/(^|\.)(?:x|twitter)\.com$/i.test(u.hostname)) return null;
+    const m = u.pathname.match(/^\/([^/]+)\/status\/(\d+)/i);
+    return m ? { screenName: m[1], id: m[2] } : null;
+  } catch {
+    return null;
+  }
+}
+
+function instagramPost(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (!/(^|\.)instagram\.com$/i.test(u.hostname)) return null;
+    return u.pathname.match(/^\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/i)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function providerThumbnail(url: string): Promise<string | null> {
   const id = youTubeId(url);
   if (id && /youtube\.com|youtu\.be/.test(url)) {
@@ -88,6 +148,41 @@ async function providerThumbnail(url: string): Promise<string | null> {
       if (r.ok) {
         const j = (await r.json()) as { thumbnail_url?: string };
         if (j.thumbnail_url) return j.thumbnail_url;
+      }
+    } catch {
+      /* fall through */
+    }
+  }
+
+  // Instagram's public media route redirects to the current CDN image. We copy
+  // the response into our own storage later so its signed CDN URL cannot expire.
+  const instagramId = instagramPost(url);
+  if (instagramId) {
+    // Instagram rejects some HEAD requests even when the corresponding GET is
+    // valid, so defer validation to the download-and-store step.
+    return `https://www.instagram.com/p/${instagramId}/media/?size=l`;
+  }
+
+  // X's page metadata is a login-card placeholder. FxTwitter's public embed API
+  // exposes the post's actual photo/video poster; no X credentials are needed.
+  const status = xStatus(url);
+  if (status) {
+    try {
+      const r = await fetchTimeout(
+        `https://api.fxtwitter.com/${encodeURIComponent(status.screenName)}/status/${status.id}`
+      );
+      if (r.ok) {
+        const j = (await r.json()) as {
+          tweet?: {
+            media?: {
+              all?: Array<{ thumbnail_url?: string; url?: string; type?: string }>;
+            };
+          };
+        };
+        const media = j.tweet?.media?.all ?? [];
+        const candidate = media.find((item) => item.thumbnail_url)?.thumbnail_url
+          ?? media.find((item) => item.type === "photo")?.url;
+        if (candidate && !isJunk(candidate)) return candidate;
       }
     } catch {
       /* fall through */
@@ -118,8 +213,34 @@ function microlinkHeaders(): Record<string, string> {
     : {};
 }
 
-/** og:image / twitter:image for the target, ignoring provider placeholders. */
-async function ogImage(target: string): Promise<string | null> {
+/** Read public page metadata directly before spending a Microlink request. */
+async function directOgImage(target: string): Promise<string | null> {
+  try {
+    const r = await fetchTimeout(target, {
+      headers: {
+        ...BROWSER_HEADERS,
+        accept: "text/html,application/xhtml+xml",
+      },
+    });
+    if (!r.ok || !(r.headers.get("content-type") || "").includes("text/html")) return null;
+    const html = await r.text();
+    const tags = html.match(/<meta\b[^>]*>/gi) ?? [];
+    for (const tag of tags) {
+      const name = tag.match(/\b(?:property|name)\s*=\s*["']([^"']+)["']/i)?.[1]?.toLowerCase();
+      if (name !== "og:image" && name !== "twitter:image" && name !== "twitter:image:src") continue;
+      const raw = tag.match(/\bcontent\s*=\s*["']([^"']+)["']/i)?.[1];
+      if (!raw) continue;
+      const image = new URL(decodeHtml(raw), target).toString();
+      if (!isJunk(image)) return image;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** og:image / twitter:image via Microlink, ignoring provider placeholders. */
+async function microlinkOgImage(target: string): Promise<string | null> {
   try {
     const r = await fetchTimeout(microlinkUrl(target, false), { headers: microlinkHeaders() });
     if (!r.ok) return null;
@@ -182,7 +303,9 @@ export async function findThumbnailUrl(
 ): Promise<{ url: string; via: ThumbSource } | null> {
   const provider = await providerThumbnail(target);
   if (provider) return { url: provider, via: "provider" };
-  const og = await ogImage(target);
+  const direct = await directOgImage(target);
+  if (direct) return { url: direct, via: "og" };
+  const og = await microlinkOgImage(target);
   if (og) return { url: og, via: "og" };
   const shot = await screenshot(target);
   if (shot) return { url: shot, via: "screenshot" };
@@ -199,7 +322,7 @@ export async function captureThumbnail(target: string): Promise<string | null> {
   if (!found) return null;
 
   try {
-    const img = await fetchTimeout(found.url);
+    const img = await fetchTimeout(found.url, { headers: BROWSER_HEADERS });
     if (!img.ok) return found.url;
     const contentType = img.headers.get("content-type") || "image/jpeg";
     const ext = contentType.includes("png") ? "png" : "jpg";
@@ -217,16 +340,13 @@ export async function captureThumbnail(target: string): Promise<string | null> {
 /** The best URL to pull a picture from for a project. */
 export function thumbnailSource(p: Project): string | null {
   if (p.link_type === "external" && p.external_url) return p.external_url;
-  if (p.link_type === "page" && p.slug) {
-    const base = (process.env.SITE_URL || process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/+$/, "");
-    if (base) return `${base}/projects/${p.slug}`;
-  }
   return null;
 }
 
 /**
  * Resolve a project's index thumbnail, capturing one if needed.
- * Order: existing thumbnail → cover_image → fresh capture from the asset.
+ * Order: existing thumbnail → cover_image → embedded page image/video → fresh
+ * capture from an external asset.
  * `force` re-captures even when a thumbnail already exists.
  */
 export async function resolveThumbnail(
@@ -235,6 +355,8 @@ export async function resolveThumbnail(
 ): Promise<string | null> {
   if (!opts.force && p.thumbnail) return p.thumbnail;
   if (!opts.force && p.cover_image) return p.cover_image;
+  const embedded = embeddedThumbnail(p.content);
+  if (embedded) return embedded.url;
   const src = thumbnailSource(p);
   if (!src) return p.thumbnail ?? p.cover_image ?? null;
   return (await captureThumbnail(src)) ?? p.thumbnail ?? p.cover_image ?? null;
