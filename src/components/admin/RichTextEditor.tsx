@@ -83,15 +83,63 @@ function mediaFiles(data: DataTransfer | null): File[] {
   );
 }
 
+/** Capture a lightweight still from a local video before it is uploaded. This
+ * gives every newly-authored video page a real image thumbnail without asking
+ * the serverless runtime to download and transcode the full video. */
+function videoPosterFile(file: File): Promise<File> {
+  return new Promise((resolve, reject) => {
+    const video = document.createElement("video");
+    const objectUrl = URL.createObjectURL(file);
+    const cleanup = () => {
+      video.removeAttribute("src");
+      video.load();
+      URL.revokeObjectURL(objectUrl);
+    };
+    const fail = () => {
+      cleanup();
+      reject(new Error("Could not capture video thumbnail"));
+    };
+
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "metadata";
+    video.onerror = fail;
+    video.onloadedmetadata = () => {
+      const duration = Number.isFinite(video.duration) ? video.duration : 0;
+      video.currentTime = Math.min(Math.max(duration * 0.28, 0.15), Math.max(duration - 0.05, 0.15));
+    };
+    video.onseeked = () => {
+      const maxWidth = 1200;
+      const scale = Math.min(1, maxWidth / Math.max(video.videoWidth, 1));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+      const context = canvas.getContext("2d");
+      if (!context) return fail();
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob((blob) => {
+        cleanup();
+        if (!blob) return reject(new Error("Could not encode video thumbnail"));
+        const base = file.name.replace(/\.[^.]+$/, "") || "video";
+        resolve(new File([blob], `${base}-thumbnail.jpg`, { type: "image/jpeg" }));
+      }, "image/jpeg", 0.84);
+    };
+    video.src = objectUrl;
+  });
+}
+
 export default function RichTextEditor({
   initialContent,
   onChange,
   onUploadingChange,
+  onThumbnailCandidate,
 }: {
   initialContent: string;
   onChange: (html: string) => void;
   /** Reports the number of in-flight uploads so the parent can block Save. */
   onUploadingChange?: (count: number) => void;
+  /** First uploaded image or captured video still can seed the index thumbnail. */
+  onThumbnailCandidate?: (url: string) => void;
 }) {
   const editorRef = useRef<Editor | null>(null);
   const [uploading, setUploading] = useState(0);
@@ -131,9 +179,21 @@ export default function RichTextEditor({
 
       setUploading((n) => n + 1);
       uploadFile(file)
-        .then((url) => {
+        .then(async (url) => {
           const e2 = editorRef.current;
           if (e2 && !e2.isDestroyed) resolveUploadNode(e2, uploadId, url);
+
+          // Images can be used directly. Videos get a compact JPEG poster so
+          // the archive never has to load a full movie just to paint one row.
+          try {
+            const candidate = isVideo
+              ? await uploadFile(await videoPosterFile(file))
+              : url;
+            onThumbnailCandidate?.(candidate);
+          } catch {
+            // The saved video URL remains a usable fallback in ArchiveIndex.
+            if (isVideo) onThumbnailCandidate?.(url);
+          }
         })
         .catch((err) => {
           const e2 = editorRef.current;
@@ -145,7 +205,7 @@ export default function RichTextEditor({
           setUploading((n) => n - 1);
         });
     }
-  }, []);
+  }, [onThumbnailCandidate]);
 
   const editor = useEditor({
     immediatelyRender: false,
