@@ -94,11 +94,45 @@ function Placeholder({ discipline }: { discipline: string }) {
 
 function Thumb({ p }: { p: Project }) {
   const src = p.thumbnail || p.cover_image;
-  if (src) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => setFailed(false), [src]);
+
+  if (src && !failed && isVideoUrl(src)) {
+    return (
+      <video
+        src={src}
+        className="arch-thumb-img"
+        muted
+        playsInline
+        preload="metadata"
+        aria-hidden
+        onLoadedMetadata={(event) => {
+          const video = event.currentTarget;
+          if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+          // Pick a stable frame per project (10–75% in) so this never flashes a
+          // different image on re-render and is less likely to land on black.
+          let hash = 0;
+          for (const char of p.id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+          video.currentTime = video.duration * (0.1 + (hash % 66) / 100);
+        }}
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  if (src && !failed) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" className="arch-thumb-img" loading="lazy" />;
+    return <img src={src} alt="" className="arch-thumb-img" loading="lazy" onError={() => setFailed(true)} />;
   }
   return <Placeholder discipline={p.disciplines[0] || "Film & Video"} />;
+}
+
+function isVideoUrl(src: string): boolean {
+  try {
+    return /\.(?:mp4|mov|m4v|webm|ogv)$/i.test(new URL(src, "https://local.invalid").pathname);
+  } catch {
+    return /\.(?:mp4|mov|m4v|webm|ogv)(?:[?#]|$)/i.test(src);
+  }
 }
 
 /* ================================= page ================================== */
@@ -477,8 +511,9 @@ const ARCH_CSS = `
   font-size:10px;letter-spacing:.14em;text-transform:uppercase}
 .arch-idx thead th.arch-wide .l{font-size:10px;letter-spacing:.14em;text-transform:uppercase}
 .arch-idx thead th.arch-gap{width:74px;border-top-color:transparent;border-left-color:transparent}
-.arch-idx td.arch-thumb{width:86px;padding:0}
-.arch-thumb-link{display:block;width:100%;height:100%;min-height:76px}
+.arch-idx tbody tr{height:76px}
+.arch-idx td.arch-thumb{position:relative;width:86px;height:76px;padding:0;overflow:hidden}
+.arch-thumb-link{position:absolute;inset:0;display:block;overflow:hidden}
 .arch-idx td.arch-work{width:26%;font-weight:700;letter-spacing:.02em;text-transform:uppercase;line-height:1.35}
 .arch-worklink{color:inherit;text-decoration:none;background:none;border:none;padding:0;font:inherit;text-align:left}
 .arch-worklink:hover{text-decoration:underline;text-underline-offset:3px}
