@@ -1,10 +1,30 @@
 import type { Role } from "./types";
 
-/** ISO yyyy-mm-dd -> "YY.MM.DD" used throughout the timeline. */
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+/** ISO yyyy-mm-dd -> "May 5, 2026" used throughout the site. */
 export function formatTimelineDate(iso: string): string {
   const [y, m, d] = iso.split("-");
   if (!y || !m || !d) return iso;
-  return `${y.slice(2)}.${m}.${d}`;
+  const month = Number(m);
+  const day = Number(d);
+  if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(day) || day < 1 || day > 31) {
+    return iso;
+  }
+  return `${MONTHS[month - 1]} ${day}, ${y}`;
 }
 
 /** "2026-" for an open-ended role, otherwise "2023-2026". */

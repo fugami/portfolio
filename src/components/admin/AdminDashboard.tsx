@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Project, Role } from "@/lib/types";
 import { formatTimelineDate, formatRolePeriod } from "@/lib/format";
+import { buildFormatsByDiscipline } from "@/lib/formatTaxonomy";
 import { deleteProjectAction, deleteRoleAction } from "@/lib/actions";
 import ProjectEditor from "./ProjectEditor";
 import RoleEditor from "./RoleEditor";
@@ -27,6 +28,7 @@ export default function AdminDashboard({
   ); // undefined = not editing, null = new
   const [editingRole, setEditingRole] = useState<Role | null | undefined>(undefined);
   const [pending, startTransition] = useTransition();
+  const knownFormatsByDiscipline = buildFormatsByDiscipline(projects);
 
   function refresh() {
     startTransition(() => router.refresh());
@@ -53,58 +55,52 @@ export default function AdminDashboard({
   }
 
   return (
-    <div>
-      <div className="mb-6 flex gap-2">
-        <SectionTab active={section === "projects"} onClick={() => setSection("projects")}>
-          Projects
-        </SectionTab>
-        <SectionTab active={section === "roles"} onClick={() => setSection("roles")}>
-          Roles
-        </SectionTab>
+    <div className="admin-dashboard">
+      <div className="admin-dashboard-toolbar">
+        <nav className="admin-tabs" aria-label="Admin sections">
+          <SectionTab active={section === "projects"} onClick={() => setSection("projects")}>
+            Projects <span>{projects.length}</span>
+          </SectionTab>
+          <SectionTab active={section === "roles"} onClick={() => setSection("roles")}>
+            Roles <span>{roles.length}</span>
+          </SectionTab>
+        </nav>
+        <button
+          className={btnPrimary}
+          disabled={readOnly}
+          onClick={() => section === "projects" ? setEditingProject(null) : setEditingRole(null)}
+        >
+          + New {section === "projects" ? "project" : "role"}
+        </button>
       </div>
 
       {section === "projects" ? (
-        <div className="space-y-3">
-          <div className="flex justify-end">
-            <button
-              className={btnPrimary}
-              disabled={readOnly}
-              onClick={() => setEditingProject(null)}
-            >
-              + New project
-            </button>
-          </div>
-
+        <div className="admin-records">
           {projects.map((p) => (
-            <div key={p.id} className={`${cardClass} flex items-center gap-4`}>
-              <span className="w-20 shrink-0 font-mono text-xs text-ink/60">
+            <article key={p.id} className={`${cardClass}${p.featured ? " is-featured" : ""}`}>
+              <time className="admin-record-date" dateTime={p.date}>
                 {formatTimelineDate(p.date)}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="truncate font-medium text-ink-strong">{p.title}</span>
+              </time>
+              <div className="admin-record-main">
+                <div className="admin-record-title">
+                  <strong>{p.title}</strong>
                   {p.featured && (
-                    <span className="rounded bg-ink/10 px-1.5 py-0.5 text-[10px] uppercase text-ink/70">
-                      featured
-                    </span>
+                    <span className="admin-badge is-featured">✳ Featured</span>
                   )}
                   {!p.published && (
-                    <span className="rounded bg-black/10 px-1.5 py-0.5 text-[10px] uppercase text-ink/60">
-                      draft
-                    </span>
+                    <span className="admin-badge">Draft</span>
                   )}
                 </div>
-                <div className="truncate text-sm text-ink/60">
-                  {[
-                    p.disciplines.join(" · ") || "—",
-                    p.roles.join(", ") || "—",
-                    p.collaborators.join(", ") || "—",
-                  ].join(" // ")}{" "}
-                  ·{" "}
-                  {p.link_type === "external" ? `↗ ${p.external_url ?? "—"}` : `/projects/${p.slug ?? "—"}`}
+                <div className="admin-record-meta">
+                  <span>{p.disciplines.join(" · ") || "No discipline"}</span>
+                  <span>{p.roles.join(", ") || "No role"}</span>
+                  <span>{p.collaborators.join(", ") || "No collaborator"}</span>
+                </div>
+                <div className="admin-record-destination">
+                  {p.link_type === "external" ? `↗ ${p.external_url ?? "No URL"}` : `/projects/${p.slug ?? "no-slug"}`}
                 </div>
               </div>
-              <div className="flex shrink-0 gap-2">
+              <div className="admin-record-actions">
                 <button className={btnGhost} disabled={readOnly} onClick={() => setEditingProject(p)}>
                   Edit
                 </button>
@@ -112,35 +108,25 @@ export default function AdminDashboard({
                   Delete
                 </button>
               </div>
-            </div>
+            </article>
           ))}
 
           {projects.length === 0 && (
-            <p className="text-base text-ink/60">No projects yet — add one.</p>
+            <p className="admin-empty">No projects yet — add the first one.</p>
           )}
         </div>
       ) : (
-        <div className="space-y-3">
-          <div className="flex justify-end">
-            <button
-              className={btnPrimary}
-              disabled={readOnly}
-              onClick={() => setEditingRole(null)}
-            >
-              + New role
-            </button>
-          </div>
-
+        <div className="admin-records">
           {roles.map((r) => (
-            <div key={r.id} className={`${cardClass} flex items-center gap-4`}>
-              <span className="w-24 shrink-0 font-mono text-xs text-ink/60">
+            <article key={r.id} className={cardClass}>
+              <span className="admin-record-date">
                 {formatRolePeriod(r)}
               </span>
-              <div className="min-w-0 flex-1">
-                <span className="font-medium text-ink-strong">{r.org}</span>
-                <div className="truncate text-sm text-ink/60">{r.role}</div>
+              <div className="admin-record-main">
+                <div className="admin-record-title"><strong>{r.org}</strong></div>
+                <div className="admin-record-destination">{r.role}</div>
               </div>
-              <div className="flex shrink-0 gap-2">
+              <div className="admin-record-actions">
                 <button className={btnGhost} disabled={readOnly} onClick={() => setEditingRole(r)}>
                   Edit
                 </button>
@@ -148,10 +134,10 @@ export default function AdminDashboard({
                   Delete
                 </button>
               </div>
-            </div>
+            </article>
           ))}
 
-          {roles.length === 0 && <p className="text-base text-ink/60">No roles yet — add one.</p>}
+          {roles.length === 0 && <p className="admin-empty">No roles yet — add the first one.</p>}
         </div>
       )}
 
@@ -159,7 +145,9 @@ export default function AdminDashboard({
         <ProjectEditor
           project={editingProject}
           knownCollaborators={[...new Set(projects.flatMap((p) => p.collaborators))].sort()}
+          knownFormatsByDiscipline={knownFormatsByDiscipline}
           onClose={() => setEditingProject(undefined)}
+          onFormatsChanged={refresh}
           onSaved={() => {
             setEditingProject(undefined);
             refresh();
@@ -179,7 +167,7 @@ export default function AdminDashboard({
       )}
 
       {pending && (
-        <div className="pointer-events-none fixed bottom-4 right-4 rounded-md bg-ink-strong px-3 py-1.5 text-xs text-paper">
+        <div className="admin-toast">
           Saving…
         </div>
       )}
@@ -199,9 +187,8 @@ function SectionTab({
   return (
     <button
       onClick={onClick}
-      className={`rounded-md px-4 py-2 text-base font-medium transition ${
-        active ? "bg-ink-strong text-paper" : "border border-ink/25 text-ink hover:bg-black/5"
-      }`}
+      className={`admin-tab${active ? " is-active" : ""}`}
+      aria-pressed={active}
     >
       {children}
     </button>

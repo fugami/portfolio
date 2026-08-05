@@ -38,7 +38,7 @@ export default async function ProjectPage({
       <header className="project-nav">
         <Link href="/" className="project-brand" aria-label="Back to creative timeline">
           <span>Jordan Mitchell</span>
-          <small>Creative Timeline</small>
+          <small>An Inconclusive Creative Timeline</small>
         </Link>
         <Link href="/" className="project-index-link">← Index</Link>
       </header>

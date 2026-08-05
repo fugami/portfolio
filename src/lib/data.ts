@@ -6,6 +6,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import type { Project, Role, Store } from "./types";
 import { normalizeProject } from "./taxonomy";
+import { projectHasScopedFormat } from "./formatTaxonomy";
 import {
   getSupabaseReadClient,
   getSupabaseWriteClient,
@@ -176,6 +177,52 @@ export async function deleteProject(id: string): Promise<void> {
   const store = await readLocalStore();
   store.projects = store.projects.filter((p) => p.id !== id);
   await writeLocalStore(store);
+}
+
+/** Rename a format across every project whose primary discipline matches. */
+export async function renameProjectFormat(
+  discipline: string,
+  fromFormat: string,
+  toFormat: string
+): Promise<{ count: number; slugs: string[] }> {
+  if (isSupabaseConfigured()) {
+    const sb = getSupabaseWriteClient()!;
+    const { data, error } = await sb
+      .from("projects")
+      .select("id, slug, disciplines, format")
+      .eq("format", fromFormat);
+    if (error) throw error;
+
+    const matches = (data ?? []).filter(
+      (project) =>
+        Array.isArray(project.disciplines) &&
+        projectHasScopedFormat(project, discipline, fromFormat)
+    );
+    if (matches.length === 0) return { count: 0, slugs: [] };
+
+    const { error: updateError } = await sb
+      .from("projects")
+      .update({ format: toFormat })
+      .in("id", matches.map((project) => project.id));
+    if (updateError) throw updateError;
+
+    return {
+      count: matches.length,
+      slugs: matches.map((project) => project.slug).filter((slug): slug is string => Boolean(slug)),
+    };
+  }
+
+  const store = await readLocalStore();
+  const slugs: string[] = [];
+  let count = 0;
+  store.projects = store.projects.map((project) => {
+    if (!projectHasScopedFormat(project, discipline, fromFormat)) return project;
+    count += 1;
+    if (project.slug) slugs.push(project.slug);
+    return { ...project, format: toFormat };
+  });
+  if (count > 0) await writeLocalStore(store);
+  return { count, slugs };
 }
 
 export async function upsertRole(role: Role): Promise<void> {

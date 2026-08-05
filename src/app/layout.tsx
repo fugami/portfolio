@@ -17,8 +17,8 @@ const ebGaramond = EB_Garamond({
 });
 
 export const metadata: Metadata = {
-  title: "Jordan Mitchell — Creative Timeline",
-  description: "Projects and roles. A creative timeline by Jordan Mitchell.",
+  title: "Jordan Mitchell — An Inconclusive Creative Timeline",
+  description: "Projects and roles. An inconclusive creative timeline by Jordan Mitchell.",
 };
 
 export default function RootLayout({
